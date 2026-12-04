@@ -1,0 +1,26 @@
+id: FL-DET-010
+name: AWS Glue DevEndpoint or CloudFormation Stack Role Passing
+description: >
+  Detects Glue CreateDevEndpoint or CloudFormation CreateStack calls specifying an IAM
+  role ARN, a secondary PassRole escalation vector frequently absent from baseline rulesets.
+severity: high
+enabled_by_default: false
+primitives: [PE-012]
+mitre_attack:
+  tactic: Privilege Escalation
+  technique_id: T1548
+  technique_name: Abuse Elevation Control Mechanism
+any_of:
+  - eventSource: glue.amazonaws.com
+    eventName: CreateDevEndpoint
+    requestParameters.roleArn:
+      exists: true
+  - eventSource: cloudformation.amazonaws.com
+    eventName: CreateStack
+    requestParameters.roleArn:
+      exists: true
+false_positives:
+  - Data engineering Glue notebook provisioning or IaC CloudFormation deployments
+rationale: >
+  Disabled by default because most out-of-the-box CloudTrail packs monitor EC2/Lambda
+  PassRole while missing Glue dev endpoints and CloudFormation service roles.

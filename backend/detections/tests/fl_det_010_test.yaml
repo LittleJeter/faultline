@@ -1,0 +1,14 @@
+rule_id: FL-DET-010
+cases:
+  - name: glue_create_dev_endpoint_with_role_triggers
+    should_trigger: true
+    events:
+      - eventSource: glue.amazonaws.com
+        eventName: CreateDevEndpoint
+        requestParameters: { endpointName: dev, roleArn: arn:aws:iam::444455556666:role/glue-admin }
+  - name: glue_get_dev_endpoints_benign
+    should_trigger: false
+    events:
+      - eventSource: glue.amazonaws.com
+        eventName: GetDevEndpoints
+        requestParameters: {}

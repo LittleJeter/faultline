@@ -1,0 +1,14 @@
+rule_id: FL-DET-002
+cases:
+  - name: set_default_policy_version_triggers
+    should_trigger: true
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: SetDefaultPolicyVersion
+        requestParameters: { policyArn: arn:aws:iam::111122223333:policy/DataAnalystPolicy, versionId: v1 }
+  - name: get_policy_version_readonly_benign
+    should_trigger: false
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: GetPolicyVersion
+        requestParameters: { policyArn: arn:aws:iam::111122223333:policy/DataAnalystPolicy, versionId: v1 }

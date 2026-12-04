@@ -1,0 +1,20 @@
+id: FL-DET-001
+name: IAM Customer-Managed Policy Wildcard Version Created
+description: >
+  Detects CreatePolicyVersion calls setting a new default policy document containing
+  wildcard actions, a direct privilege-escalation primitive.
+severity: critical
+enabled_by_default: true
+primitives: [PE-001]
+mitre_attack:
+  tactic: Privilege Escalation
+  technique_id: T1098.003
+  technique_name: "Account Manipulation: Additional Cloud Roles"
+match:
+  eventSource: iam.amazonaws.com
+  eventName: CreatePolicyVersion
+  requestParameters.policyDocument:
+    contains: '"Action":"*"'
+false_positives:
+  - Approved Terraform runs updating bootstrap administrative policies
+rationale: Enabled by default in standard CloudTrail SIEM packs.

@@ -1,0 +1,20 @@
+id: FL-DET-005
+name: EC2 Instance Launched with IAM Instance Profile
+description: >
+  Detects ec2:RunInstances calls attaching an IAM instance profile, allowing anyone with
+  network/SSM access to the instance to harvest role credentials via IMDS.
+severity: high
+enabled_by_default: true
+primitives: [PE-005]
+mitre_attack:
+  tactic: Credential Access
+  technique_id: T1552.005
+  technique_name: "Unsecured Credentials: Cloud Instance Metadata API"
+match:
+  eventSource: ec2.amazonaws.com
+  eventName: RunInstances
+  requestParameters.iamInstanceProfile.arn:
+    exists: true
+false_positives:
+  - Auto Scaling groups and approved Terraform compute provisioning
+rationale: Enabled by default when an IAM profile is attached outside autoscaling roles.

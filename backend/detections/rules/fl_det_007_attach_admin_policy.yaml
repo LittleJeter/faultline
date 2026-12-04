@@ -1,0 +1,21 @@
+id: FL-DET-007
+name: Managed Administrator Policy Attached
+description: >
+  Detects AttachUserPolicy or AttachRolePolicy calls granting AdministratorAccess or
+  IAMFullAccess.
+severity: critical
+enabled_by_default: true
+primitives: [PE-007]
+mitre_attack:
+  tactic: Privilege Escalation
+  technique_id: T1098.003
+  technique_name: "Account Manipulation: Additional Cloud Roles"
+match:
+  eventSource: iam.amazonaws.com
+  eventName:
+    in: [AttachUserPolicy, AttachRolePolicy]
+  requestParameters.policyArn:
+    contains: [AdministratorAccess, IAMFullAccess]
+false_positives:
+  - Approved break-glass or organization bootstrap provisioning
+rationale: Core IAM privilege-escalation rule enabled by default.

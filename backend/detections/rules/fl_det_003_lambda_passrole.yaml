@@ -1,0 +1,21 @@
+id: FL-DET-003
+name: Lambda Function Created with Passed Execution Role
+description: >
+  Detects creation of a new AWS Lambda function with an explicit IAM execution role,
+  which enables privilege escalation when paired with broad iam:PassRole permissions.
+severity: high
+enabled_by_default: true
+primitives: [PE-003]
+mitre_attack:
+  tactic: Privilege Escalation
+  technique_id: T1548
+  technique_name: Abuse Elevation Control Mechanism
+match:
+  eventSource: lambda.amazonaws.com
+  eventName:
+    in: [CreateFunction20150331, CreateFunction]
+  requestParameters.role:
+    exists: true
+false_positives:
+  - Authorized serverless deployment pipelines
+rationale: Enabled by default for new serverless function creation with attached IAM roles.

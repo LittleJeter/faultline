@@ -1,0 +1,16 @@
+rule_id: FL-DET-006
+cases:
+  - name: put_inline_wildcard_policy_triggers
+    should_trigger: true
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: PutUserPolicy
+        requestParameters:
+          policyDocument: '{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}'
+  - name: put_scoped_inline_policy_benign
+    should_trigger: false
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: PutUserPolicy
+        requestParameters:
+          policyDocument: '{"Statement":[{"Effect":"Allow","Action":"logs:PutLogEvents","Resource":"*"}]}'

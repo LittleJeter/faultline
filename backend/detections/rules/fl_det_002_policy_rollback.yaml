@@ -1,0 +1,20 @@
+id: FL-DET-002
+name: IAM Managed Policy Default Version Rollback
+description: >
+  Detects SetDefaultPolicyVersion switching a customer-managed IAM policy to an older
+  stored version without uploading a new policy document.
+severity: high
+enabled_by_default: false
+primitives: [PE-002]
+mitre_attack:
+  tactic: Privilege Escalation
+  technique_id: T1098.003
+  technique_name: "Account Manipulation: Additional Cloud Roles"
+match:
+  eventSource: iam.amazonaws.com
+  eventName: SetDefaultPolicyVersion
+false_positives:
+  - Emergency IAM policy rollback during an outage window
+rationale: >
+  Disabled by default to mirror common SIEM rule packs that watch CreatePolicyVersion
+  and Attach*Policy while overlooking SetDefaultPolicyVersion rollbacks.

@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: faultline
+      POSTGRES_PASSWORD: faultline_dev_password
+      POSTGRES_DB: faultline
+    volumes:
+      - faultline_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U faultline -d faultline"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - faultline-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      FAULTLINE_DATABASE_URL: postgresql+psycopg://faultline:faultline_dev_password@db:5432/faultline
+      FAULTLINE_CORS_ORIGINS: http://localhost:3010,http://127.0.0.1:3010,http://localhost:5174
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8010:8010"
+    networks:
+      - faultline-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3010:80"
+    networks:
+      - faultline-net
+
+volumes:
+  faultline_pgdata:
+
+networks:
+  faultline-net:
+    driver: bridge

@@ -1,0 +1,14 @@
+rule_id: FL-DET-007
+cases:
+  - name: attach_admin_policy_triggers
+    should_trigger: true
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: AttachUserPolicy
+        requestParameters: { policyArn: arn:aws:iam::aws:policy/AdministratorAccess }
+  - name: attach_readonly_policy_benign
+    should_trigger: false
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: AttachUserPolicy
+        requestParameters: { policyArn: arn:aws:iam::aws:policy/ReadOnlyAccess }

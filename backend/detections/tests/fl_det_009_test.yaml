@@ -1,0 +1,14 @@
+rule_id: FL-DET-009
+cases:
+  - name: update_assume_role_policy_triggers
+    should_trigger: true
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: UpdateAssumeRolePolicy
+        requestParameters: { roleName: ProdAdminRole }
+  - name: get_role_benign
+    should_trigger: false
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: GetRole
+        requestParameters: { roleName: ProdAdminRole }

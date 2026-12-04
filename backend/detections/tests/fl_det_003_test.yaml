@@ -1,0 +1,14 @@
+rule_id: FL-DET-003
+cases:
+  - name: create_lambda_with_role_triggers
+    should_trigger: true
+    events:
+      - eventSource: lambda.amazonaws.com
+        eventName: CreateFunction20150331
+        requestParameters: { functionName: runner, role: arn:aws:iam::111122223333:role/ProdAdminRole }
+  - name: list_functions_readonly_benign
+    should_trigger: false
+    events:
+      - eventSource: lambda.amazonaws.com
+        eventName: ListFunctions20150331
+        requestParameters: {}

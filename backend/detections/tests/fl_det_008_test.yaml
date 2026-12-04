@@ -1,0 +1,14 @@
+rule_id: FL-DET-008
+cases:
+  - name: create_access_key_triggers
+    should_trigger: true
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: CreateAccessKey
+        requestParameters: { userName: break.glass.admin }
+  - name: list_access_keys_benign
+    should_trigger: false
+    events:
+      - eventSource: iam.amazonaws.com
+        eventName: ListAccessKeys
+        requestParameters: { userName: break.glass.admin }

@@ -1,0 +1,21 @@
+id: FL-DET-006
+name: Inline Wildcard IAM Policy Attached to Principal
+description: >
+  Detects PutUserPolicy or PutRolePolicy calls embedding an inline policy with wildcard
+  permissions directly onto an IAM user or role.
+severity: critical
+enabled_by_default: true
+primitives: [PE-006]
+mitre_attack:
+  tactic: Privilege Escalation
+  technique_id: T1098.003
+  technique_name: "Account Manipulation: Additional Cloud Roles"
+match:
+  eventSource: iam.amazonaws.com
+  eventName:
+    in: [PutUserPolicy, PutRolePolicy]
+  requestParameters.policyDocument:
+    contains: '"Action":"*"'
+false_positives:
+  - Rare; inline wildcard policies violate AWS IAM best practices
+rationale: High-confidence detection enabled by default.

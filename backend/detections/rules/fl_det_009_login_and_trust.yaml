@@ -1,0 +1,19 @@
+id: FL-DET-009
+name: IAM Console Login Profile or Role Trust Policy Tampering
+description: >
+  Detects creation/reset of an IAM user's console password or modification of an IAM
+  role's AssumeRolePolicyDocument trust policy.
+severity: critical
+enabled_by_default: true
+primitives: [PE-009, PE-010]
+mitre_attack:
+  tactic: Persistence
+  technique_id: T1484.002
+  technique_name: "Domain or Tenant Policy Modification: Trust Modification"
+match:
+  eventSource: iam.amazonaws.com
+  eventName:
+    in: [CreateLoginProfile, UpdateLoginProfile, UpdateAssumeRolePolicy]
+false_positives:
+  - Helpdesk console onboarding or approved IAM federation updates
+rationale: Enabled by default due to low volume and high privilege impact.

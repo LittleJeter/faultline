@@ -1,0 +1,14 @@
+rule_id: FL-DET-004
+cases:
+  - name: update_lambda_function_code_triggers
+    should_trigger: true
+    events:
+      - eventSource: lambda.amazonaws.com
+        eventName: UpdateFunctionCode20150331v2
+        requestParameters: { functionName: prod-billing-sync }
+  - name: get_function_readonly_benign
+    should_trigger: false
+    events:
+      - eventSource: lambda.amazonaws.com
+        eventName: GetFunction20150331v2
+        requestParameters: { functionName: prod-billing-sync }

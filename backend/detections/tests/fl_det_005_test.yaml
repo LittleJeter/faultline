@@ -1,0 +1,15 @@
+rule_id: FL-DET-005
+cases:
+  - name: run_instances_with_profile_triggers
+    should_trigger: true
+    events:
+      - eventSource: ec2.amazonaws.com
+        eventName: RunInstances
+        requestParameters:
+          iamInstanceProfile: { arn: arn:aws:iam::111122223333:role/EC2FleetAdminRole }
+  - name: run_instances_without_profile_benign
+    should_trigger: false
+    events:
+      - eventSource: ec2.amazonaws.com
+        eventName: RunInstances
+        requestParameters: { imageId: ami-12345 }

@@ -1,0 +1,20 @@
+id: FL-DET-008
+name: IAM Long-Lived Access Key Created
+description: >
+  Detects iam:CreateAccessKey minting static credentials for an IAM user, commonly abused
+  to pivot into higher-privilege human or service accounts.
+severity: high
+enabled_by_default: true
+primitives: [PE-008]
+mitre_attack:
+  tactic: Persistence
+  technique_id: T1098.001
+  technique_name: "Account Manipulation: Additional Cloud Credentials"
+match:
+  eventSource: iam.amazonaws.com
+  eventName: CreateAccessKey
+  requestParameters.userName:
+    exists: true
+false_positives:
+  - Scheduled service-account key rotation workflows
+rationale: Enabled by default across standard cloud SIEM configurations.

@@ -1,0 +1,21 @@
+id: FL-DET-004
+name: Existing Lambda Function Code Modified
+description: >
+  Detects UpdateFunctionCode calls modifying an existing Lambda function, which executes
+  arbitrary attacker code under the function's pre-existing IAM execution role.
+severity: high
+enabled_by_default: false
+primitives: [PE-004]
+mitre_attack:
+  tactic: Privilege Escalation
+  technique_id: T1548
+  technique_name: Abuse Elevation Control Mechanism
+match:
+  eventSource: lambda.amazonaws.com
+  eventName:
+    in: [UpdateFunctionCode20150331v2, UpdateFunctionCode]
+false_positives:
+  - Routine CI/CD code deployments if not scoped to high-privilege function ARNs
+rationale: >
+  Disabled by default because SOC teams frequently suppress UpdateFunctionCode due to
+  CI/CD noise, leaving privileged Lambda functions as silent escalation paths.
