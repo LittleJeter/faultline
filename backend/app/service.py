@@ -5,12 +5,18 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.analyzer.account_review import (
+    ARCHETYPES,
+    apply_principal_trim_in_memory,
+    build_account_review_summary,
+    build_principal_dossier,
+)
 from app.analyzer.graph_solver import ADMIN_NODE, enumerate_paths, node_kind, node_name, path_id
 from app.analyzer.privesc_catalog import PRIMITIVES
-from app.database import EnvironmentRecord, ReplayRun, RuleToggle
+from app.database import EnvironmentRecord, PrincipalReviewRecord, ReplayRun, RuleToggle
 from app.detections.engine import DetectionRule, load_rules, to_sigma
 from app.ingestion.aws_iam_parser import looks_like_aws_iam, parse_aws_iam
 from app.ingestion.labs import LABS
@@ -229,18 +235,31 @@ def build_overview(db: Session) -> dict[str, Any]:
             }
         )
 
+    review_map = _review_state_map(db, env.slug)
+    account_review = build_account_review_summary(snap, admins, paths, review_map)
+    by_arn_review = {d["arn"]: d for d in account_review["principals"]}
+
     topology_nodes = [
         {
             "id": p.arn,
             "name": p.name,
             "kind": "admin" if p.arn in admins else p.kind,
             "has_boundary": bool(p.permissions_boundary_arn),
+            "unusual_flags": by_arn_review[p.arn]["counts"]["unusual_flags"] if p.arn in by_arn_review else 0,
+            "posture": by_arn_review[p.arn]["posture"] if p.arn in by_arn_review else "aligned",
         }
         for p in sorted(snap.principals.values(), key=lambda x: (x.arn in admins, x.kind, x.name))
     ]
     if any(n["id"] == ADMIN_NODE for p in paths for n in p["nodes"]):
         topology_nodes.append(
-            {"id": ADMIN_NODE, "name": "Account Administrator (*:*)", "kind": "admin", "has_boundary": False}
+            {
+                "id": ADMIN_NODE,
+                "name": "Account Administrator (*:*)",
+                "kind": "admin",
+                "has_boundary": False,
+                "unusual_flags": 0,
+                "posture": "aligned",
+            }
         )
 
     return {
@@ -267,6 +286,9 @@ def build_overview(db: Session) -> dict[str, Any]:
             "coverage_percent": covered_pct,
             "active_rules": sum(1 for v in state.values() if v),
             "total_rules": len(all_rules),
+            "flagged_principals": account_review["summary"]["critical_drift"]
+            + account_review["summary"]["excess_drift"],
+            "total_unusual_flags": account_review["summary"]["total_unusual_flags"],
         },
         "priority_paths": paths[:6],
         "topology_nodes": topology_nodes,
@@ -408,3 +430,153 @@ def list_rules_payload(db: Session) -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+def _review_state_map(db: Session, env_slug: str) -> dict[str, dict[str, Any]]:
+    rows = db.scalars(
+        select(PrincipalReviewRecord).where(PrincipalReviewRecord.env_slug == env_slug)
+    ).all()
+    return {
+        r.principal_arn: {
+            "archetype_override": r.archetype_override,
+            "decision": r.decision,
+            "notes": r.notes,
+            "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+        }
+        for r in rows
+    }
+
+
+def clear_environment_reviews(db: Session, env_slug: str) -> None:
+    db.execute(delete(PrincipalReviewRecord).where(PrincipalReviewRecord.env_slug == env_slug))
+
+
+def list_account_review(db: Session) -> dict[str, Any]:
+    env, snap, paths, admins = analyze_active_environment(db)
+    review_map = _review_state_map(db, env.slug)
+    return build_account_review_summary(snap, admins, paths, review_map)
+
+
+def get_principal_dossier_payload(db: Session, principal_arn: str) -> dict[str, Any]:
+    env, snap, paths, admins = analyze_active_environment(db)
+    p = snap.principals.get(principal_arn)
+    if not p:
+        raise KeyError(f"Principal '{principal_arn}' not found in active environment")
+    review_map = _review_state_map(db, env.slug)
+    return build_principal_dossier(
+        snap, p, admins, paths, review_state=review_map.get(principal_arn), include_trim=True
+    )
+
+
+def update_principal_review_state(
+    db: Session,
+    *,
+    principal_arn: str,
+    decision: str | None = None,
+    archetype_override: str | None = "__unset__",
+    notes: str | None = None,
+) -> dict[str, Any]:
+    valid_decisions = {"unreviewed", "approved", "needs_trim", "revoke"}
+    if decision is not None and decision not in valid_decisions:
+        raise ValueError(f"Invalid decision '{decision}'")
+    if (
+        archetype_override not in ("__unset__", None, "")
+        and archetype_override not in ARCHETYPES
+    ):
+        raise ValueError(f"Unknown archetype '{archetype_override}'")
+
+    env, snap, paths, admins = analyze_active_environment(db)
+    p = snap.principals.get(principal_arn)
+    if not p:
+        raise KeyError(f"Principal '{principal_arn}' not found")
+
+    rec = db.scalar(
+        select(PrincipalReviewRecord).where(
+            PrincipalReviewRecord.env_slug == env.slug,
+            PrincipalReviewRecord.principal_arn == principal_arn,
+        )
+    )
+    if rec is None:
+        rec = PrincipalReviewRecord(env_slug=env.slug, principal_arn=principal_arn)
+        db.add(rec)
+
+    if decision is not None:
+        rec.decision = decision
+    if archetype_override != "__unset__":
+        rec.archetype_override = archetype_override or None
+    if notes is not None:
+        rec.notes = notes
+    rec.updated_at = datetime.now(UTC)
+    db.commit()
+
+    review_map = _review_state_map(db, env.slug)
+    return build_principal_dossier(
+        snap, p, admins, paths, review_state=review_map.get(principal_arn), include_trim=True
+    )
+
+
+def verify_or_apply_principal_trim(
+    db: Session, *, principal_arn: str, apply: bool = False
+) -> dict[str, Any]:
+    env, snap, before_paths, before_admins = analyze_active_environment(db)
+    p = snap.principals.get(principal_arn)
+    if not p:
+        raise KeyError(f"Principal '{principal_arn}' not found")
+
+    review_map = _review_state_map(db, env.slug)
+    before_dossier = build_principal_dossier(
+        snap, p, before_admins, before_paths, review_state=review_map.get(principal_arn), include_trim=True
+    )
+    archetype_id = before_dossier["archetype"]["id"]
+
+    patched_snap, rationale = apply_principal_trim_in_memory(
+        snap, principal_arn, archetype_id, before_admins
+    )
+
+    all_rules, state = active_rules_with_state(db)
+    enabled_rules = [r for r in all_rules if state[r.id]]
+    after_raw_paths, after_admins = enumerate_paths(patched_snap)
+    after_paths = [
+        _format_path(patched_snap, ep, enabled_rules, all_rules, include_remediation=False)
+        for ep in after_raw_paths
+    ]
+    after_dossier = build_principal_dossier(
+        patched_snap,
+        patched_snap.principals[principal_arn],
+        after_admins,
+        after_paths,
+        review_state=review_map.get(principal_arn),
+        include_trim=True,
+    )
+
+    before_exploitable = sum(1 for x in before_paths if x["coverage_state"] != "blocked_by_guardrail")
+    after_exploitable = sum(1 for x in after_paths if x["coverage_state"] != "blocked_by_guardrail")
+
+    applied = False
+    if apply:
+        env.snapshot_data = patched_snap.model_dump(mode="json")
+        applied_log = list(env.patches_applied or [])
+        applied_log.append(
+            {
+                "path_id": f"trim:{p.name}",
+                "rationale": rationale,
+                "applied_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        env.patches_applied = applied_log
+        db.commit()
+        applied = True
+
+    return {
+        "principal_arn": principal_arn,
+        "principal_name": p.name,
+        "archetype_id": archetype_id,
+        "rationale": rationale,
+        "before_excess": before_dossier["counts"]["excess"],
+        "after_excess": after_dossier["counts"]["excess"],
+        "before_flags": before_dossier["counts"]["unusual_flags"],
+        "after_flags": after_dossier["counts"]["unusual_flags"],
+        "paths_eliminated_count": max(0, before_exploitable - after_exploitable),
+        "applied": applied,
+        "dossier": after_dossier if applied else before_dossier,
+    }

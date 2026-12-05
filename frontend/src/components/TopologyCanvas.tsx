@@ -5,6 +5,7 @@ interface TopologyCanvasProps {
   paths: AttackPath[];
   selectedPathId: string | null;
   onSelectPath: (id: string) => void;
+  onInspectPrincipal?: (arn: string) => void;
 }
 
 export function TopologyCanvas({
@@ -12,6 +13,7 @@ export function TopologyCanvas({
   paths,
   selectedPathId,
   onSelectPath,
+  onInspectPrincipal,
 }: TopologyCanvasProps) {
   const users = topologyNodes.filter((n) => n.kind === 'user');
   const roles = topologyNodes.filter((n) => n.kind === 'role');
@@ -49,17 +51,31 @@ export function TopologyCanvas({
 
   const trunc = (s: string, max = 21) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-  // Map clicking a node to selecting the highest-priority path involving that node
+  // Map clicking a node to selecting the highest-priority path involving that node,
+  // or opening its Account Review dossier if it has no attack path.
   const handleNodeClick = (nodeId: string) => {
     const match = paths.find((p) => p.nodes.some((n) => n.id === nodeId));
     if (match) onSelectPath(match.id);
+    else if (onInspectPrincipal && !nodeId.startsWith('virtual:')) onInspectPrincipal(nodeId);
   };
 
   return (
     <div className="dot-canvas-wrap">
       <div className="canvas-floating-bar">
-        <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
-          Account IAM Fracture Topology
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
+            Account IAM Fracture Topology
+          </div>
+          {activePath && onInspectPrincipal && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '3px 9px', fontSize: '0.73rem' }}
+              onClick={() => onInspectPrincipal(activePath.start_arn)}
+            >
+              Review {activePath.start_principal} ↗
+            </button>
+          )}
         </div>
 
         <div className="canvas-legend">
@@ -223,7 +239,10 @@ export function TopologyCanvas({
               key={n.id}
               transform={`translate(${p.x}, ${p.y})`}
               onClick={() => handleNodeClick(n.id)}
-              style={{ cursor: hasAnyPath ? 'pointer' : 'default' }}
+              onDoubleClick={() => {
+                if (onInspectPrincipal && !n.id.startsWith('virtual:')) onInspectPrincipal(n.id);
+              }}
+              style={{ cursor: hasAnyPath || !n.id.startsWith('virtual:') ? 'pointer' : 'default' }}
               opacity={activePath && !inActive ? 0.46 : 1}
             >
               <rect
@@ -256,7 +275,9 @@ export function TopologyCanvas({
                   ? 'Admin Target'
                   : n.has_boundary
                     ? `${n.kind} · boundary`
-                    : n.kind}
+                    : (n.unusual_flags ?? 0) > 0
+                      ? `${n.kind} · ${n.unusual_flags} unusual`
+                      : n.kind}
               </text>
             </g>
           );

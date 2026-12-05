@@ -1,4 +1,12 @@
-import type { AttackPath, EnvironmentItem, OverviewPayload, RuleItem } from '../types/faultline';
+import type {
+  AccountReviewPayload,
+  AttackPath,
+  EnvironmentItem,
+  OverviewPayload,
+  PrincipalDossier,
+  ReviewDecision,
+  RuleItem,
+} from '../types/faultline';
 
 const API = '/api/v1';
 
@@ -71,4 +79,34 @@ export const api = {
         body: JSON.stringify({ enabled }),
       },
     ),
+  getAccountReview: () => req<AccountReviewPayload>('/principals'),
+  getPrincipalDossier: (arn: string) =>
+    req<PrincipalDossier>(`/principals/dossier?arn=${encodeURIComponent(arn)}`),
+  updatePrincipalReview: (payload: {
+    arn: string;
+    decision?: ReviewDecision;
+    archetype_override?: string | null;
+    notes?: string;
+  }) =>
+    req<PrincipalDossier>('/principals/review', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  trimPrincipal: (arn: string, apply = false) =>
+    req<{
+      principal_arn: string;
+      principal_name: string;
+      archetype_id: string;
+      rationale: string;
+      before_excess: number;
+      after_excess: number;
+      before_flags: number;
+      after_flags: number;
+      paths_eliminated_count: number;
+      applied: boolean;
+      dossier: PrincipalDossier;
+    }>('/principals/trim', {
+      method: 'POST',
+      body: JSON.stringify({ arn, apply }),
+    }),
 };

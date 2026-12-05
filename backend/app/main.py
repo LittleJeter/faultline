@@ -16,11 +16,16 @@ from app.detections.engine import load_rules
 from app.service import (
     analyze_active_environment,
     build_overview,
+    clear_environment_reviews,
+    get_principal_dossier_payload,
     import_custom_snapshot,
+    list_account_review,
     list_rules_payload,
     record_replay_run,
     seed_defaults,
+    update_principal_review_state,
     verify_or_apply_patch,
+    verify_or_apply_principal_trim,
 )
 
 
@@ -64,6 +69,18 @@ class JsonImportBody(BaseModel):
     name: str = "Imported Cloud Snapshot"
     description: str = ""
     document: dict[str, Any]
+
+
+class PrincipalReviewBody(BaseModel):
+    arn: str
+    decision: str | None = None
+    archetype_override: str | None = "__unset__"
+    notes: str | None = None
+
+
+class PrincipalTrimBody(BaseModel):
+    arn: str
+    apply: bool = False
 
 
 @app.get("/api/health")
@@ -111,6 +128,7 @@ def api_reset_environment(slug: str, db: Session = Depends(get_db)) -> dict[str,
         raise HTTPException(status_code=404, detail=f"Environment '{slug}' not found")
     target.snapshot_data = target.original_snapshot_data
     target.patches_applied = []
+    clear_environment_reviews(db, slug)
     # Also reset detection rule toggles back to defaults when resetting a built-in lab
     by_id = {r.id: r.enabled_by_default for r in load_rules()}
     for t in db.scalars(select(RuleToggle)).all():
@@ -212,6 +230,52 @@ def api_toggle_rule(
         toggle.enabled = payload.enabled
     db.commit()
     return {"rule_id": rule_id, "enabled": payload.enabled, "overview": build_overview(db)}
+
+
+@app.get("/api/v1/principals")
+def api_list_principals(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return list_account_review(db)
+
+
+@app.get("/api/v1/principals/dossier")
+def api_get_principal_dossier(
+    arn: str = Query(..., description="Full IAM principal ARN"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        return get_principal_dossier_payload(db, arn)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.patch("/api/v1/principals/review")
+def api_update_principal_review(
+    payload: PrincipalReviewBody, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    try:
+        return update_principal_review_state(
+            db,
+            principal_arn=payload.arn,
+            decision=payload.decision,
+            archetype_override=payload.archetype_override,
+            notes=payload.notes,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/principals/trim")
+def api_trim_principal(
+    payload: PrincipalTrimBody, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    try:
+        return verify_or_apply_principal_trim(db, principal_arn=payload.arn, apply=payload.apply)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"

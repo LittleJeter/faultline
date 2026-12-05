@@ -141,8 +141,8 @@ pre,
   position: sticky;
   inset-block-start: 0;
   z-index: 30;
-  height: 54px;
-  padding-inline: 18px;
+  min-height: 54px;
+  padding: 7px 16px;
   background: var(--toolbar);
   backdrop-filter: saturate(180%) blur(22px);
   -webkit-backdrop-filter: saturate(180%) blur(22px);
@@ -150,7 +150,8 @@ pre,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .toolbar-group {
@@ -225,6 +226,10 @@ pre,
   padding: 0 6px;
   border-radius: 999px;
   line-height: 1.5;
+}
+
+.tab-pip-warn {
+  background: var(--warn);
 }
 
 /* 2-Column Studio Workbench: Narrow Fracture Navigator + Dot-Grid Canvas/Diff Split */
@@ -506,6 +511,158 @@ pre,
   background: color-mix(in srgb, var(--guard) 13%, transparent);
   color: var(--guard);
 }
+.chip-warn {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+.chip-link {
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font-family: inherit;
+}
+.chip-link:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+/* Account Review & Entitlement Dossier Styles */
+.review-stage {
+  background: var(--canvas);
+}
+
+.review-container {
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 26px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.assurance-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--pane));
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  font-size: 0.82rem;
+}
+
+.anomaly-card {
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--pane-subtle);
+  border: 1px solid var(--line);
+  border-inline-start-width: 3.5px;
+}
+.anomaly-card.sev-critical {
+  border-inline-start-color: var(--silent);
+}
+.anomaly-card.sev-high {
+  border-inline-start-color: var(--warn);
+}
+.anomaly-card.sev-medium,
+.anomaly-card.sev-low {
+  border-inline-start-color: var(--guard);
+}
+
+.affiliation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.aff-card-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.84rem;
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+
+.aff-empty {
+  font-size: 0.79rem;
+  color: var(--ink-faint);
+  padding: 6px 0;
+}
+
+.aff-row {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--pane-subtle);
+  border: 1px solid var(--line);
+}
+
+.aff-path-btn {
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+.aff-path-btn:hover {
+  border-color: var(--accent);
+}
+
+.ledger-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ledger-col {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+}
+
+.ledger-col-head {
+  padding: 9px 12px;
+  font-size: 0.77rem;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--pane-subtle);
+  border-block-end: 1px solid var(--line);
+}
+
+.ledger-col-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.ledger-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--pane);
+  border: 1px solid var(--line);
+}
+
+.ledger-item-excess {
+  border-color: color-mix(in srgb, var(--silent) 34%, var(--line));
+}
+
+.ledger-res {
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
 
 .apple-switch {
   appearance: none;
@@ -607,7 +764,9 @@ dialog.fl-dialog::backdrop {
     border-inline-end: none;
     border-block-end: 1px solid var(--line);
   }
-  .sbs-diff {
+  .sbs-diff,
+  .affiliation-grid,
+  .ledger-grid {
     grid-template-columns: 1fr;
   }
 }

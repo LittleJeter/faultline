@@ -50,6 +50,18 @@ class ReplayRun(Base):
     executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PrincipalReviewRecord(Base):
+    __tablename__ = "principal_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    env_slug: Mapped[str] = mapped_column(String(64), index=True)
+    principal_arn: Mapped[str] = mapped_column(String(256), index=True)
+    archetype_override: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    decision: Mapped[str] = mapped_column(String(32), default="unreviewed")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
 engine = create_engine(settings.database_url, connect_args=connect_args, future=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)

@@ -7,22 +7,25 @@ import {
   Search,
   Sun,
   UploadCloud,
+  UserCheck,
   Waypoints,
 } from 'lucide-react';
 import { api } from './api/client';
 import { CoverageBadge } from './components/CoverageBadge';
 import { TopologyCanvas } from './components/TopologyCanvas';
 import { WorkbenchInspector } from './components/WorkbenchInspector';
+import { AccountReviewPage } from './pages/AccountReviewPage';
 import { CoverageStudio } from './pages/CoverageStudio';
 import { ImportPage } from './pages/ImportPage';
 import type {
+  AccountReviewPayload,
   AttackPath,
   EnvironmentItem,
   OverviewPayload,
   RuleItem,
 } from './types/faultline';
 
-type Mode = 'studio' | 'coverage' | 'import';
+type Mode = 'studio' | 'review' | 'coverage' | 'import';
 type Scheme = 'system' | 'light' | 'dark';
 
 function readScheme(): Scheme {
@@ -46,11 +49,13 @@ export function App() {
   const [mode, setMode] = useState<Mode>('studio');
   const [railFilter, setRailFilter] = useState<string>('');
   const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
+  const [selectedPrincipalArn, setSelectedPrincipalArn] = useState<string | null>(null);
 
   const [overview, setOverview] = useState<OverviewPayload | null>(null);
   const [environments, setEnvironments] = useState<EnvironmentItem[]>([]);
   const [paths, setPaths] = useState<AttackPath[]>([]);
   const [rules, setRules] = useState<RuleItem[]>([]);
+  const [accountReview, setAccountReview] = useState<AccountReviewPayload | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,19 +97,25 @@ export function App() {
   const refreshAll = useCallback(async () => {
     try {
       setError(null);
-      const [ov, envs, ps, rs] = await Promise.all([
+      const [ov, envs, ps, rs, rev] = await Promise.all([
         api.getOverview(),
         api.getEnvironments(),
         api.getPaths(),
         api.getRules(),
+        api.getAccountReview(),
       ]);
       setOverview(ov);
       setEnvironments(envs);
       setPaths(ps);
       setRules(rs);
+      setAccountReview(rev);
       setSelectedPathId((curr) => {
         if (curr && ps.some((x) => x.id === curr)) return curr;
         return ps[0]?.id ?? null;
+      });
+      setSelectedPrincipalArn((curr) => {
+        if (curr && rev.principals.some((x) => x.arn === curr)) return curr;
+        return rev.principals[0]?.arn ?? null;
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach Faultline API');
@@ -118,6 +129,7 @@ export function App() {
   const handleSwitchEnv = async (slug: string) => {
     await api.activateEnvironment(slug);
     setSelectedPathId(null);
+    setSelectedPrincipalArn(null);
     await refreshAll();
   };
 
@@ -147,6 +159,15 @@ export function App() {
       run: () => {
         void handleSwitchEnv(e.slug);
         setMode('studio');
+      },
+    })),
+    ...(accountReview?.principals ?? []).map((pr) => ({
+      id: `acct-${pr.arn}`,
+      group: 'Account',
+      label: `${pr.name} (${pr.archetype.label}${pr.counts.unusual_flags ? ` · ${pr.counts.unusual_flags} unusual` : ''})`,
+      run: () => {
+        setSelectedPrincipalArn(pr.arn);
+        setMode('review');
       },
     })),
     ...paths.map((p) => ({
@@ -214,6 +235,17 @@ export function App() {
             <Compass size={14} /> Topology Studio
             {(kpis?.silent_blind_spots ?? 0) > 0 && (
               <span className="tab-pip tabular">{kpis?.silent_blind_spots}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="mode-tab"
+            aria-current={mode === 'review' ? 'page' : undefined}
+            onClick={() => setMode('review')}
+          >
+            <UserCheck size={14} /> Account Review
+            {(kpis?.flagged_principals ?? 0) > 0 && (
+              <span className="tab-pip tab-pip-warn tabular">{kpis?.flagged_principals}</span>
             )}
           </button>
           <button
@@ -371,6 +403,10 @@ export function App() {
               paths={paths}
               selectedPathId={selectedPathId}
               onSelectPath={setSelectedPathId}
+              onInspectPrincipal={(arn) => {
+                setSelectedPrincipalArn(arn);
+                setMode('review');
+              }}
             />
             <WorkbenchInspector
               selectedPathId={selectedPathId}
@@ -380,6 +416,21 @@ export function App() {
             />
           </section>
         </div>
+      )}
+
+      {/* Mode 1.5: Account & Principal Entitlement Review */}
+      {mode === 'review' && (
+        <AccountReviewPage
+          reviewData={accountReview}
+          selectedPrincipalArn={selectedPrincipalArn}
+          onSelectPrincipal={setSelectedPrincipalArn}
+          onJumpToPath={(pid) => {
+            setSelectedPathId(pid);
+            setMode('studio');
+          }}
+          onRefreshGlobal={() => void refreshAll()}
+          onNotify={notify}
+        />
       )}
 
       {/* Mode 2: Purple-Team Matrix & Detection-as-Code Rules */}
@@ -425,7 +476,7 @@ export function App() {
             type="search"
             value={paletteQuery}
             onChange={(e) => setPaletteQuery(e.target.value)}
-            placeholder="Jump to snapshot, escalation fracture, or rule…"
+            placeholder="Jump to account, snapshot, escalation fracture, or rule…"
             aria-label="Command search"
             style={{
               flex: 1,

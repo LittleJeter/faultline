@@ -126,6 +126,8 @@ export interface OverviewPayload {
     coverage_percent: number;
     active_rules: number;
     total_rules: number;
+    flagged_principals?: number;
+    total_unusual_flags?: number;
   };
   priority_paths: AttackPath[];
   topology_nodes: Array<{
@@ -133,6 +135,8 @@ export interface OverviewPayload {
     name: string;
     kind: 'user' | 'role' | 'admin';
     has_boundary: boolean;
+    unusual_flags?: number;
+    posture?: PrincipalPosture;
   }>;
   primitive_matrix: Array<{
     tactic: string;
@@ -147,4 +151,134 @@ export interface OverviewPayload {
   }>;
   unmodeled_boundaries: Array<{ area: string; detail: string }>;
   invariants: Array<{ name: string; detail: string }>;
+}
+
+export type PrincipalPosture =
+  | 'critical_drift'
+  | 'excess_drift'
+  | 'hygiene_notice'
+  | 'aligned';
+
+export type ReviewDecision = 'unreviewed' | 'approved' | 'needs_trim' | 'revoke';
+
+export interface UnusualFlag {
+  code: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  title: string;
+  detail: string;
+  evidence: string;
+}
+
+export interface LedgerEntry {
+  action: string;
+  resource: string;
+  source: string;
+  conditional: boolean;
+  conditions: Record<string, unknown>;
+  status: string;
+  reason: string;
+}
+
+export interface TrimPreview {
+  target_kind: string;
+  policy_label: string;
+  policy_id: string;
+  before_json: string;
+  after_json: string;
+  unified_diff: string;
+  rationale: string;
+}
+
+export interface PrincipalDossier {
+  arn: string;
+  name: string;
+  kind: 'user' | 'role';
+  path: string;
+  is_direct_admin: boolean;
+  posture: PrincipalPosture;
+  risk_score: number;
+  archetype: {
+    id: string;
+    label: string;
+    summary: string;
+    expected_summary: string[];
+    inferred_id: string;
+    inference_reason: string;
+    is_overridden: boolean;
+  };
+  review: {
+    decision: ReviewDecision;
+    notes: string;
+    updated_at: string | null;
+  };
+  counts: {
+    expected: number;
+    excess: number;
+    clipped: number;
+    unusual_flags: number;
+    related_paths: number;
+  };
+  unusual_flags: UnusualFlag[];
+  affiliations: {
+    groups: Array<{
+      name: string;
+      arn: string;
+      attached_policies: string[];
+      peer_members: string[];
+    }>;
+    peer_principals: string[];
+    outbound_roles: Array<{
+      role_name: string;
+      role_arn: string;
+      is_admin: boolean;
+      explicit_in_trust: boolean;
+      conditional: boolean;
+    }>;
+    inbound_trust: Array<{
+      principal: string;
+      principal_arn?: string;
+      kind: string;
+      is_external: boolean;
+      is_wildcard: boolean;
+      conditions: Record<string, unknown>;
+    }>;
+    bound_functions: Array<{ name: string; arn: string }>;
+    policies: Array<{
+      name: string;
+      kind: 'inline' | 'aws_managed' | 'customer_managed';
+      arn: string | null;
+      via_group: string | null;
+      statement_count: number;
+      non_default_versions: number;
+    }>;
+    permissions_boundary: { arn: string; name: string } | null;
+    related_paths: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      coverage_state: CoverageState;
+      hop_count: number;
+      role_in_path: 'entry' | 'intermediate';
+    }>;
+  };
+  ledger: {
+    expected: LedgerEntry[];
+    excess: LedgerEntry[];
+    clipped: LedgerEntry[];
+  };
+  trim_preview?: TrimPreview | null;
+}
+
+export interface AccountReviewPayload {
+  summary: {
+    total_principals: number;
+    critical_drift: number;
+    excess_drift: number;
+    aligned: number;
+    total_unusual_flags: number;
+    total_excess_grants: number;
+    reviewed_count: number;
+  };
+  archetypes: Array<{ id: string; label: string; summary: string }>;
+  principals: PrincipalDossier[];
 }

@@ -8,7 +8,8 @@ Preventive IAM scanners list over-permissive policies without telling you whethe
 - **Evaluates effective permissions and guardrails.** Models `Allow`, explicit `Deny` precedence, IAM `PermissionsBoundary` intersections, `NotAction`, ARN wildcards, and role trust policies—surfacing paths stopped by guardrails alongside exploitable ones.
 - **Solves 12 multi-hop escalation primitives.** Finds 1- to 4-hop chains (`iam:PassRole` + Lambda/EC2/Glue/CloudFormation, `CreatePolicyVersion`, `SetDefaultPolicyVersion`, `UpdateFunctionCode`, inline/managed policy attachment, cross-user access keys, login profile resets, trust tampering, and `sts:AssumeRole` chaining).
 - **Replays synthetic CloudTrail telemetry to expose silent blind spots.** Synthesizes Stratus-style CloudTrail events for every hop, evaluates them against 10 Detection-as-Code YAML rules, and highlights **Silent Blind Spots** (paths that are *both* exploitable in IAM *and* uncaught in CloudTrail).
-- **Proves least-privilege fixes in memory.** Generates unified IAM JSON diffs and Terraform HCL snippets—and clicking **Verify Patch** mutates an ephemeral copy of the snapshot and re-runs the graph solver to prove how many attack paths the fix eliminates.
+- **Audits every account & principal against intended baselines.** Maps affiliations (groups, peer cohort, inbound/outbound `sts:AssumeRole` trusts, bound Lambda workloads, and policy provenance), compares **Expected (In-Contract)** vs. **Excess / Unapproved Additions** vs. **Guardrail-Clipped** permissions across 7 role archetypes, and flags unusual additions (inline policies on group users, peer-group outliers, dormant `*:*` policy versions, compute service roles holding `AdministratorAccess`, and unconditioned trust policies).
+- **Proves least-privilege fixes in memory.** Generates unified IAM JSON diffs and Terraform HCL snippets—and clicking **Verify Patch** or **Verify Trim in Memory** mutates an ephemeral copy of the snapshot and re-runs the solver to prove excess grants and escalation paths disappear.
 
 ---
 
@@ -31,10 +32,11 @@ flowchart LR
     TF["Terraform Plan JSON\n(terraform show -json)"] --> PARSE
     PARSE --> EVAL["Effective IAM Evaluator\n(Allow · Deny · Boundaries · Conditions)"]
     EVAL --> GRAPH["12-Primitive Multi-Hop\nGraph Solver"]
+    EVAL --> REVIEW["Account Review & Drift\n(Affiliations · Contract · Anomalies)"]
     GRAPH --> REPLAY["Stratus-Style CloudTrail\nReplay Synthesizer"]
     REPLAY --> DAC["Detection-as-Code\nYAML Rule Engine"]
-    GRAPH --> PATCH["IAM Diff + Terraform HCL\n& In-Memory Solver Verifier"]
-    DAC & PATCH <--> UI["Apple HIG Web Console\n(React + TypeScript + ⌘K)"]
+    GRAPH & REVIEW --> PATCH["IAM Diff + Terraform HCL\n& In-Memory Solver Verifier"]
+    DAC & PATCH & REVIEW <--> UI["Freeform + Xcode Workbench\n(React + TypeScript + ⌘K)"]
 ```
 
 ---
