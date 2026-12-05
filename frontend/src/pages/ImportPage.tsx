@@ -94,32 +94,35 @@ export function ImportPage({ onImported, onNotify }: ImportPageProps) {
   };
 
   return (
-    <div>
-      <div className="page-header">
-        <div>
-          <h1>Import Snapshot</h1>
-          <p className="page-subtitle">
-            Analyze `aws iam get-account-authorization-details` JSON or `terraform show -json` plans
-          </p>
-        </div>
+    <div className="studio-page">
+      <div style={{ marginBottom: 20 }}>
+        <h1 style={{ margin: '0 0 4px', fontSize: '1.45rem', fontWeight: 650 }}>
+          Import Cloud Snapshot
+        </h1>
+        <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--ink-muted)' }}>
+          Drop an `aws iam get-account-authorization-details` export or `terraform show -json` plan
+        </p>
       </div>
 
-      <div className="grid-2">
-        <div className="card">
-          <h2 className="section-title">Upload Snapshot File</h2>
-          <div style={{ marginBottom: 12 }}>
-            <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Environment Label
-            </label>
-            <input
-              type="text"
-              className="input"
-              style={{ width: '100%' }}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+          gap: 18,
+        }}
+      >
+        <div className="surface-box">
+          <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: 12 }}>
+            Snapshot File
           </div>
-
+          <input
+            type="text"
+            className="input"
+            style={{ width: '100%', marginBottom: 12 }}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Snapshot label"
+          />
           <label
             style={{
               display: 'flex',
@@ -127,20 +130,20 @@ export function ImportPage({ onImported, onNotify }: ImportPageProps) {
               alignItems: 'center',
               justifyContent: 'center',
               gap: 8,
-              padding: '32px 18px',
-              borderRadius: 14,
-              border: '1px dashed var(--border-hairline)',
-              background: 'var(--bg-window)',
+              padding: '38px 18px',
+              borderRadius: 12,
+              border: '1px dashed var(--line)',
+              background: 'var(--canvas)',
               cursor: 'pointer',
               textAlign: 'center',
             }}
           >
-            <Upload size={22} color="var(--accent)" />
-            <span style={{ fontWeight: 500, fontSize: '0.9rem' }}>
-              Select AWS IAM or Terraform Plan JSON
+            <Upload size={20} color="var(--accent)" />
+            <span style={{ fontWeight: 550, fontSize: '0.88rem' }}>
+              Choose `.json` IAM or Terraform Plan file
             </span>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-              Evaluated locally · Up to 15 MB
+            <span style={{ fontSize: '0.76rem', color: 'var(--ink-faint)' }}>
+              Evaluated deterministically offline · Max 15 MB
             </span>
             <input
               type="file"
@@ -152,12 +155,14 @@ export function ImportPage({ onImported, onNotify }: ImportPageProps) {
           </label>
         </div>
 
-        <div className="card">
-          <h2 className="section-title">Paste JSON Document</h2>
+        <div className="surface-box">
+          <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: 10 }}>
+            Paste JSON Payload
+          </div>
           <textarea
             className="textarea mono"
-            rows={14}
-            style={{ width: '100%', fontSize: '0.78rem', marginBottom: 12 }}
+            rows={13}
+            style={{ width: '100%', fontSize: '0.77rem', marginBottom: 12 }}
             value={jsonText}
             onChange={(e) => setJsonText(e.target.value)}
             aria-label="Snapshot JSON"
@@ -165,11 +170,11 @@ export function ImportPage({ onImported, onNotify }: ImportPageProps) {
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-accent"
               disabled={busy}
               onClick={() => void handlePaste()}
             >
-              Analyze Snapshot
+              Solve Attack Graph
             </button>
           </div>
         </div>

@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.analyzer.graph_solver import enumerate_paths, node_kind, node_name, path_id
+from app.analyzer.graph_solver import ADMIN_NODE, enumerate_paths, node_kind, node_name, path_id
 from app.analyzer.privesc_catalog import PRIMITIVES
 from app.database import EnvironmentRecord, ReplayRun, RuleToggle
 from app.detections.engine import DetectionRule, load_rules, to_sigma
@@ -229,6 +229,20 @@ def build_overview(db: Session) -> dict[str, Any]:
             }
         )
 
+    topology_nodes = [
+        {
+            "id": p.arn,
+            "name": p.name,
+            "kind": "admin" if p.arn in admins else p.kind,
+            "has_boundary": bool(p.permissions_boundary_arn),
+        }
+        for p in sorted(snap.principals.values(), key=lambda x: (x.arn in admins, x.kind, x.name))
+    ]
+    if any(n["id"] == ADMIN_NODE for p in paths for n in p["nodes"]):
+        topology_nodes.append(
+            {"id": ADMIN_NODE, "name": "Account Administrator (*:*)", "kind": "admin", "has_boundary": False}
+        )
+
     return {
         "environment": {
             "slug": env.slug,
@@ -255,6 +269,7 @@ def build_overview(db: Session) -> dict[str, Any]:
             "total_rules": len(all_rules),
         },
         "priority_paths": paths[:6],
+        "topology_nodes": topology_nodes,
         "primitive_matrix": [
             {"tactic": t, "items": items} for t, items in by_tactic.items()
         ],

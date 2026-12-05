@@ -1,28 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Code2,
-  GitBranch,
-  LayoutGrid,
-  Route,
+  Compass,
+  Grid,
+  Moon,
+  RotateCcw,
   Search,
-  SlidersHorizontal,
+  Sun,
   UploadCloud,
-  X,
+  Waypoints,
 } from 'lucide-react';
 import { api } from './api/client';
+import { CoverageBadge } from './components/CoverageBadge';
+import { TopologyCanvas } from './components/TopologyCanvas';
+import { WorkbenchInspector } from './components/WorkbenchInspector';
+import { CoverageStudio } from './pages/CoverageStudio';
+import { ImportPage } from './pages/ImportPage';
 import type {
   AttackPath,
   EnvironmentItem,
   OverviewPayload,
   RuleItem,
 } from './types/faultline';
-import { OverviewPage } from './pages/OverviewPage';
-import { PathsPage } from './pages/PathsPage';
-import { PathDetailPage } from './pages/PathDetailPage';
-import { RulesPage } from './pages/RulesPage';
-import { ImportPage } from './pages/ImportPage';
 
-type Tab = 'overview' | 'paths' | 'rules' | 'import';
+type Mode = 'studio' | 'coverage' | 'import';
 type Scheme = 'system' | 'light' | 'dark';
 
 function readScheme(): Scheme {
@@ -43,8 +43,10 @@ function writeScheme(choice: Scheme) {
 }
 
 export function App() {
-  const [tab, setTab] = useState<Tab>('overview');
+  const [mode, setMode] = useState<Mode>('studio');
+  const [railFilter, setRailFilter] = useState<string>('');
   const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
+
   const [overview, setOverview] = useState<OverviewPayload | null>(null);
   const [environments, setEnvironments] = useState<EnvironmentItem[]>([]);
   const [paths, setPaths] = useState<AttackPath[]>([]);
@@ -54,11 +56,8 @@ export function App() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [scheme, setScheme] = useState<Scheme>(() => readScheme());
-
   const paletteRef = useRef<HTMLDialogElement>(null);
-  const settingsRef = useRef<HTMLDialogElement>(null);
 
   const notify = useCallback((msg: string) => setToast(msg), []);
 
@@ -90,13 +89,6 @@ export function App() {
     }
   }, [paletteOpen]);
 
-  useEffect(() => {
-    const dlg = settingsRef.current;
-    if (!dlg) return;
-    if (settingsOpen && !dlg.open) dlg.showModal();
-    else if (!settingsOpen && dlg.open) dlg.close();
-  }, [settingsOpen]);
-
   const refreshAll = useCallback(async () => {
     try {
       setError(null);
@@ -110,6 +102,10 @@ export function App() {
       setEnvironments(envs);
       setPaths(ps);
       setRules(rs);
+      setSelectedPathId((curr) => {
+        if (curr && ps.some((x) => x.id === curr)) return curr;
+        return ps[0]?.id ?? null;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach Faultline API');
     }
@@ -132,156 +128,62 @@ export function App() {
     await refreshAll();
   };
 
-  const openPath = (id: string) => {
-    setSelectedPathId(id);
-    setTab('paths');
+  const cycleScheme = () => {
+    const order: Scheme[] = ['system', 'light', 'dark'];
+    const next = order[(order.indexOf(scheme) + 1) % order.length];
+    setScheme(next);
+    writeScheme(next);
+    notify(`Appearance: ${next}`);
   };
 
-  const handleNav = (next: string) => {
-    setSelectedPathId(null);
-    setTab(next as Tab);
-  };
-
-  const silentCount = overview?.kpis.silent_blind_spots ?? 0;
+  const filteredPaths = paths.filter((p) => !railFilter || p.coverage_state === railFilter);
+  const kpis = overview?.kpis;
 
   const paletteMatches = [
     ...environments.map((e) => ({
       id: `env-${e.slug}`,
-      group: 'Environment',
-      label: `Switch to ${e.name}`,
-      run: () => void handleSwitchEnv(e.slug),
+      group: 'Snapshot',
+      label: `Load ${e.name}`,
+      run: () => {
+        void handleSwitchEnv(e.slug);
+        setMode('studio');
+      },
     })),
     ...paths.map((p) => ({
       id: `path-${p.id}`,
-      group: 'Path',
+      group: 'Fracture',
       label: `${p.title} (${p.primitives.join(' → ')})`,
-      run: () => openPath(p.id),
+      run: () => {
+        setSelectedPathId(p.id);
+        setMode('studio');
+      },
     })),
     ...rules.map((r) => ({
       id: `rule-${r.id}`,
       group: 'Rule',
       label: `${r.id}: ${r.name}`,
-      run: () => handleNav('rules'),
+      run: () => setMode('coverage'),
     })),
   ].filter((x) => !paletteQuery || x.label.toLowerCase().includes(paletteQuery.toLowerCase()));
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar" aria-label="Sidebar">
-        <div className="brand">
-          <div className="brand-icon">
-            <GitBranch size={17} strokeWidth={2.1} />
-          </div>
-          <div>
-            <div className="brand-title">Faultline</div>
-            <div className="brand-sub">IAM &amp; Purple Team</div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setPaletteOpen(true)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '7px 11px',
-            borderRadius: 9,
-            border: '1px solid var(--border-hairline)',
-            background: 'var(--fill-subtle)',
-            color: 'var(--text-secondary)',
-            fontSize: '0.81rem',
-            fontFamily: 'inherit',
-            cursor: 'pointer',
-          }}
-        >
-          <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Search size={14} /> Search
-          </span>
-          <kbd style={{ fontSize: '0.72rem', opacity: 0.8 }}>⌘K</kbd>
-        </button>
-
-        <div>
-          <div className="sidebar-section-label">Analyze</div>
-          <nav className="nav-list">
-            <button
-              type="button"
-              className="nav-btn"
-              aria-current={tab === 'overview' ? 'page' : undefined}
-              onClick={() => handleNav('overview')}
-            >
-              <span className="nav-btn-left">
-                <LayoutGrid size={16} strokeWidth={1.8} /> Overview
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="nav-btn"
-              aria-current={tab === 'paths' ? 'page' : undefined}
-              onClick={() => handleNav('paths')}
-            >
-              <span className="nav-btn-left">
-                <Route size={16} strokeWidth={1.8} /> Attack Paths
-              </span>
-              {silentCount > 0 ? (
-                <span className="nav-badge tabular">{silentCount}</span>
-              ) : (
-                <span className="nav-count tabular">{paths.length}</span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              className="nav-btn"
-              aria-current={tab === 'rules' ? 'page' : undefined}
-              onClick={() => handleNav('rules')}
-            >
-              <span className="nav-btn-left">
-                <Code2 size={16} strokeWidth={1.8} /> Coverage Rules
-              </span>
-              <span className="nav-count tabular">{rules.length}</span>
-            </button>
-
-            <button
-              type="button"
-              className="nav-btn"
-              aria-current={tab === 'import' ? 'page' : undefined}
-              onClick={() => handleNav('import')}
-            >
-              <span className="nav-btn-left">
-                <UploadCloud size={16} strokeWidth={1.8} /> Import Snapshot
-              </span>
-            </button>
-          </nav>
-        </div>
-
-        <div className="sidebar-footer">
-          <button
-            type="button"
-            className="nav-btn"
-            onClick={() => setSettingsOpen(true)}
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            <span className="nav-btn-left">
-              <SlidersHorizontal size={15} strokeWidth={1.8} /> Appearance
+    <div className="studio-root">
+      {/* Unified macOS Top Frosted Toolbar (Zero Left Sidebar) */}
+      <header className="unified-toolbar">
+        <div className="toolbar-group">
+          <div className="wordmark">
+            <span className="wordmark-glyph">
+              <Waypoints size={15} strokeWidth={2.2} />
             </span>
-            <span className="nav-count" style={{ textTransform: 'capitalize' }}>
-              {scheme}
-            </span>
-          </button>
-        </div>
-      </aside>
+            <span>Faultline</span>
+          </div>
 
-      <main className="main-content">
-        {/* Top Environment Switcher */}
-        <div className="env-bar">
-          <div className="segmented" role="group" aria-label="Cloud environment snapshot">
+          <div className="mode-tabs" role="group" aria-label="Environment snapshot">
             {environments.map((env) => (
               <button
                 key={env.slug}
                 type="button"
-                className="segment-btn"
+                className="mode-tab"
                 aria-pressed={env.is_active}
                 onClick={() => void handleSwitchEnv(env.slug)}
               >
@@ -289,63 +191,217 @@ export function App() {
               </button>
             ))}
           </div>
-          {overview && (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span className="tag-subtle mono">Account {overview.environment.account_id}</span>
-              <span className="tag-subtle">
-                {overview.environment.source_kind === 'terraform_plan'
-                  ? 'Terraform Plan'
-                  : 'AWS IAM'}
-              </span>
-            </div>
+
+          {overview && overview.environment.patches_applied.length > 0 && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleResetEnv()}
+              title="Restore unpatched snapshot"
+            >
+              <RotateCcw size={13} /> Reset ({overview.environment.patches_applied.length})
+            </button>
           )}
         </div>
 
-        {error && (
-          <div className="card" style={{ marginBottom: 20, color: 'var(--sev-critical)' }}>
-            <strong>Connection Unavailable:</strong> {error}
-          </div>
-        )}
+        <nav className="mode-tabs" aria-label="Workspace mode">
+          <button
+            type="button"
+            className="mode-tab"
+            aria-current={mode === 'studio' ? 'page' : undefined}
+            onClick={() => setMode('studio')}
+          >
+            <Compass size={14} /> Topology Studio
+            {(kpis?.silent_blind_spots ?? 0) > 0 && (
+              <span className="tab-pip tabular">{kpis?.silent_blind_spots}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="mode-tab"
+            aria-current={mode === 'coverage' ? 'page' : undefined}
+            onClick={() => setMode('coverage')}
+          >
+            <Grid size={14} /> Matrix &amp; Rules
+          </button>
+          <button
+            type="button"
+            className="mode-tab"
+            aria-current={mode === 'import' ? 'page' : undefined}
+            onClick={() => setMode('import')}
+          >
+            <UploadCloud size={14} /> Import
+          </button>
+        </nav>
 
-        {tab === 'overview' && (
-          <OverviewPage
-            overview={overview}
-            onSelectPath={openPath}
-            onNavigate={handleNav}
-            onResetEnv={() => void handleResetEnv()}
-          />
-        )}
+        <div className="toolbar-group">
+          {overview && (
+            <span className="chip mono">
+              {overview.environment.account_id} ·{' '}
+              {overview.environment.source_kind === 'terraform_plan' ? 'TF Plan' : 'AWS IAM'}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Open Spotlight search"
+          >
+            <Search size={13} /> <kbd style={{ fontSize: '0.7rem', opacity: 0.75 }}>⌘K</kbd>
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={cycleScheme}
+            aria-label={`Appearance: ${scheme}`}
+            title={`Appearance: ${scheme} (click to cycle)`}
+          >
+            {scheme === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
+        </div>
+      </header>
 
-        {tab === 'paths' &&
-          (selectedPathId ? (
-            <PathDetailPage
-              pathId={selectedPathId}
-              onBack={() => setSelectedPathId(null)}
+      {error && (
+        <div style={{ padding: '12px 24px', color: 'var(--silent)', borderBottom: '1px solid var(--line)' }}>
+          <strong>API Error:</strong> {error}
+        </div>
+      )}
+
+      {/* Mode 1: Interactive Topology Studio + Side-by-Side Diff Workbench */}
+      {mode === 'studio' && (
+        <div className="workbench">
+          <aside className="fracture-rail" aria-label="Escalation fracture navigator">
+            <div className="rail-header">
+              <div className="hud-strip">
+                <div className="hud-metric">
+                  <div
+                    className="hud-metric-val tabular"
+                    style={{
+                      color: (kpis?.silent_blind_spots ?? 0) > 0 ? 'var(--silent)' : undefined,
+                    }}
+                  >
+                    {kpis?.silent_blind_spots ?? 0}
+                  </div>
+                  <div className="hud-metric-lbl">Silent</div>
+                </div>
+                <div className="hud-metric">
+                  <div className="hud-metric-val tabular">{kpis?.exploitable_paths ?? 0}</div>
+                  <div className="hud-metric-lbl">Exploitable</div>
+                </div>
+                <div className="hud-metric">
+                  <div className="hud-metric-val tabular" style={{ color: 'var(--accent)' }}>
+                    {kpis?.coverage_percent ?? 100}%
+                  </div>
+                  <div className="hud-metric-lbl">Covered</div>
+                </div>
+              </div>
+
+              <div className="mode-tabs" style={{ width: '100%' }}>
+                {(
+                  [
+                    ['', 'All'],
+                    ['silent_blind_spot', 'Silent'],
+                    ['monitored', 'Monitored'],
+                    ['blocked_by_guardrail', 'Guardrail'],
+                  ] as const
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className="mode-tab"
+                    style={{ flex: 1, justifyContent: 'center', padding: '4px 6px', fontSize: '0.73rem' }}
+                    aria-pressed={railFilter === val}
+                    onClick={() => setRailFilter(val)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rail-scroll">
+              {filteredPaths.length === 0 ? (
+                <div style={{ padding: 20, fontSize: '0.82rem', color: 'var(--ink-muted)', textAlign: 'center' }}>
+                  No fractures in this filter.
+                </div>
+              ) : (
+                filteredPaths.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`rail-item ${selectedPathId === p.id ? 'active' : ''}`}
+                    onClick={() => setSelectedPathId(p.id)}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 4,
+                      }}
+                    >
+                      <CoverageBadge state={p.coverage_state} />
+                      <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-faint)' }}>
+                        {p.hop_count}h · {p.primitives.join('→')}
+                      </span>
+                    </div>
+                    <div style={{ fontWeight: 600, fontSize: '0.84rem', marginBottom: 2 }}>
+                      {p.title}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '0.75rem',
+                        color: 'var(--ink-muted)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {p.subtitle}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </aside>
+
+          <section className="stage">
+            <TopologyCanvas
+              topologyNodes={overview?.topology_nodes ?? []}
+              paths={paths}
+              selectedPathId={selectedPathId}
+              onSelectPath={setSelectedPathId}
+            />
+            <WorkbenchInspector
+              selectedPathId={selectedPathId}
+              overview={overview}
               onRefreshGlobal={() => void refreshAll()}
               onNotify={notify}
             />
-          ) : (
-            <PathsPage paths={paths} onSelectPath={openPath} />
-          ))}
+          </section>
+        </div>
+      )}
 
-        {tab === 'rules' && (
-          <RulesPage
-            rules={rules}
-            onRefresh={() => void refreshAll()}
-            onNotify={notify}
-          />
-        )}
+      {/* Mode 2: Purple-Team Matrix & Detection-as-Code Rules */}
+      {mode === 'coverage' && (
+        <CoverageStudio
+          overview={overview}
+          rules={rules}
+          onRefresh={() => void refreshAll()}
+          onNotify={notify}
+        />
+      )}
 
-        {tab === 'import' && (
-          <ImportPage
-            onImported={() => {
-              void refreshAll();
-              setTab('overview');
-            }}
-            onNotify={notify}
-          />
-        )}
-      </main>
+      {/* Mode 3: Snapshot Import */}
+      {mode === 'import' && (
+        <ImportPage
+          onImported={() => {
+            void refreshAll();
+            setMode('studio');
+          }}
+          onNotify={notify}
+        />
+      )}
 
       {/* Spotlight ⌘K Command Palette */}
       <dialog
@@ -361,84 +417,44 @@ export function App() {
             alignItems: 'center',
             gap: 10,
             padding: '14px 18px',
-            borderBottom: '1px solid var(--border-hairline)',
+            borderBottom: '1px solid var(--line)',
           }}
         >
-          <Search size={17} color="var(--text-tertiary)" />
+          <Search size={16} color="var(--ink-faint)" />
           <input
             type="search"
             value={paletteQuery}
             onChange={(e) => setPaletteQuery(e.target.value)}
-            placeholder="Switch environment, jump to attack path, or rule…"
+            placeholder="Jump to snapshot, escalation fracture, or rule…"
             aria-label="Command search"
             style={{
               flex: 1,
               background: 'transparent',
               border: 'none',
               outline: 'none',
-              color: 'var(--text-primary)',
-              fontSize: '0.95rem',
+              color: 'var(--ink)',
+              fontSize: '0.92rem',
               fontFamily: 'inherit',
             }}
           />
         </div>
-        <div style={{ maxHeight: 340, overflowY: 'auto', padding: 6 }}>
+        <div style={{ maxHeight: 320, overflowY: 'auto', padding: 6 }}>
           {paletteMatches.slice(0, 14).map((m) => (
             <button
               key={m.id}
               type="button"
-              className="nav-btn"
+              className="rail-item"
               onClick={() => {
                 m.run();
                 setPaletteOpen(false);
               }}
             >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <span style={{ color: 'var(--text-tertiary)', marginInlineEnd: 8, fontSize: '0.75rem' }}>
-                  {m.group}
-                </span>
-                {m.label}
+              <span style={{ fontSize: '0.72rem', color: 'var(--ink-faint)', marginInlineEnd: 8 }}>
+                {m.group}
               </span>
+              <span style={{ fontSize: '0.84rem', fontWeight: 500 }}>{m.label}</span>
             </button>
           ))}
-        </div>
-      </dialog>
-
-      {/* Appearance Sheet */}
-      <dialog
-        ref={settingsRef}
-        className="fl-dialog"
-        style={{ maxWidth: 420 }}
-        aria-labelledby="fl-appearance-title"
-        onClose={() => setSettingsOpen(false)}
-        {...({ closedby: 'any' } as Record<string, string>)}
-      >
-        <div className="dialog-header">
-          <h1 id="fl-appearance-title">Appearance</h1>
-          <form method="dialog">
-            <button type="submit" className="btn btn-sm">
-              <X size={14} /> Done
-            </button>
-          </form>
-        </div>
-        <div className="dialog-body">
-          <div className="segmented" style={{ width: '100%' }}>
-            {(['system', 'light', 'dark'] as const).map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                className="segment-btn"
-                style={{ flex: 1, textTransform: 'capitalize' }}
-                aria-pressed={scheme === opt}
-                onClick={() => {
-                  setScheme(opt);
-                  writeScheme(opt);
-                }}
-              >
-                {opt}
-              </button>
-            ))}
-          </div>
         </div>
       </dialog>
 

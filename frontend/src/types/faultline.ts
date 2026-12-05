@@ -128,6 +128,12 @@ export interface OverviewPayload {
     total_rules: number;
   };
   priority_paths: AttackPath[];
+  topology_nodes: Array<{
+    id: string;
+    name: string;
+    kind: 'user' | 'role' | 'admin';
+    has_boundary: boolean;
+  }>;
   primitive_matrix: Array<{
     tactic: string;
     items: Array<{
