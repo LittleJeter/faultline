@@ -83,3 +83,42 @@ def test_principal_review_override_decision_and_in_memory_trim(client: TestClien
     assert applied["applied"] is True
     assert applied["dossier"]["counts"]["excess"] == 0
     assert applied["dossier"]["posture"] == "aligned"
+
+
+def test_credential_hygiene_policy_simulator_and_audit_report(client: TestClient):
+    payload = client.get("/api/v1/principals").json()
+    by_name = {p["name"]: p for p in payload["principals"]}
+
+    # Stale key + missing MFA + dormant privileged role flags in startup_prod_aws
+    assert "CONSOLE_WITHOUT_MFA" in {f["code"] for f in by_name["ops.engineer"]["unusual_flags"]}
+    assert "STALE_UNUSED_ACCESS_KEY" in {f["code"] for f in by_name["data.pipeline"]["unusual_flags"]}
+    assert "NEVER_USED_ACCESS_KEY" in {f["code"] for f in by_name["contractor.temp"]["unusual_flags"]}
+    assert "DORMANT_PRIVILEGED_ROLE" in {f["code"] for f in by_name["EC2FleetAdminRole"]["unusual_flags"]}
+
+    # Interactive Policy Simulator: intern.sandbox s3:PutObject -> allowed & in-contract;
+    # iam:AttachUserPolicy -> boundary_block (SandboxBoundary)!
+    intern_arn = by_name["intern.sandbox"]["arn"]
+    sim_s3 = client.post(
+        "/api/v1/principals/simulate",
+        json={"arn": intern_arn, "action": "s3:PutObject", "resource": "arn:aws:s3:::sandbox-data/test.csv"},
+    ).json()
+    assert sim_s3["status"] == "allowed"
+    assert sim_s3["in_contract"] is True
+
+    sim_iam = client.post(
+        "/api/v1/principals/simulate",
+        json={"arn": intern_arn, "action": "iam:AttachUserPolicy", "resource": intern_arn},
+    ).json()
+    assert sim_iam["status"] == "boundary_block"
+    assert sim_iam["blocking"][0]["policy_name"] == "SandboxBoundary"
+
+    # Export sign-off report (Markdown + JSON)
+    rep = client.get("/api/v1/export/report").json()
+    assert "# Faultline IAM Posture & Access Review Sign-Off" in rep["markdown"]
+    assert "SILENT BLIND SPOT" in rep["markdown"]
+    assert rep["json_report"]["account_review_summary"]["total_principals"] == 12
+
+    # Invariant check: Terraform plan has telemetry_present == False (never fakes MFA/key assurance)
+    client.post("/api/v1/environments/terraform_pr_drift/activate")
+    tf_principals = client.get("/api/v1/principals").json()["principals"]
+    assert all(p["credentials"]["telemetry_present"] is False for p in tf_principals)

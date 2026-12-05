@@ -834,6 +834,77 @@ def _detect_unusual_flags(
             }
         )
 
+    # 11. Credential Hygiene & Dormancy Signals (only evaluated when telemetry_present is True!)
+    creds = p.credentials
+    if creds.telemetry_present:
+        if p.kind == "user" and creds.has_console_password and creds.mfa_enabled is False:
+            flags.append(
+                {
+                    "code": "CONSOLE_WITHOUT_MFA",
+                    "severity": "high",
+                    "title": "Console password active without MFA device",
+                    "detail": (
+                        f"IAM user '{p.name}' has interactive console sign-in enabled without MFA protection."
+                    ),
+                    "evidence": "has_console_password=true · mfa_enabled=false",
+                }
+            )
+        for ak in creds.access_keys:
+            if ak.status != "Active":
+                continue
+            if (ak.age_days or 0) >= 90 and ak.last_used_days_ago is None:
+                flags.append(
+                    {
+                        "code": "NEVER_USED_ACCESS_KEY",
+                        "severity": "medium",
+                        "title": f"Active access key {ak.key_id} ({ak.age_days}d old) has never been used",
+                        "detail": (
+                            f"Long-lived key '{ak.key_id}' on '{p.name}' carries active API credentials with zero recorded usage."
+                        ),
+                        "evidence": f"{ak.key_id} · age={ak.age_days}d · last_used=never",
+                    }
+                )
+            elif (ak.age_days or 0) >= 90 and (ak.last_used_days_ago or 0) >= 90:
+                flags.append(
+                    {
+                        "code": "STALE_UNUSED_ACCESS_KEY",
+                        "severity": "high",
+                        "title": f"Dormant access key {ak.key_id} unused for {ak.last_used_days_ago} days",
+                        "detail": (
+                            f"Active key '{ak.key_id}' ({ak.age_days}d old) has not signed a request in "
+                            f"{ak.last_used_days_ago} days."
+                        ),
+                        "evidence": f"{ak.key_id} · age={ak.age_days}d · idle={ak.last_used_days_ago}d",
+                    }
+                )
+            elif (ak.age_days or 0) >= 90:
+                flags.append(
+                    {
+                        "code": "ACCESS_KEY_ROTATION_OVERDUE",
+                        "severity": "low",
+                        "title": f"Access key {ak.key_id} exceeds 90-day rotation window ({ak.age_days}d)",
+                        "detail": (
+                            f"Key '{ak.key_id}' is still actively used ({ak.last_used_days_ago}d ago) but exceeds "
+                            "the 90-day rotation policy."
+                        ),
+                        "evidence": f"{ak.key_id} · age={ak.age_days}d · last_used={ak.last_used_days_ago}d",
+                    }
+                )
+        if p.kind == "role" and (creds.role_last_used_days_ago or 0) >= 90:
+            sev_role = "high" if direct_admin else "medium"
+            flags.append(
+                {
+                    "code": "DORMANT_PRIVILEGED_ROLE",
+                    "severity": sev_role,
+                    "title": f"Role unused for {creds.role_last_used_days_ago} days",
+                    "detail": (
+                        f"IAM role '{p.name}' has zero recorded STS assumptions in {creds.role_last_used_days_ago} days"
+                        f"{' despite holding full AdministratorAccess' if direct_admin else ''}."
+                    ),
+                    "evidence": f"RoleLastUsed={creds.role_last_used_days_ago}d ago",
+                }
+            )
+
     flags.sort(key=lambda f: SEVERITY_ORDER.get(f["severity"], 9))
     return flags
 
@@ -1209,7 +1280,58 @@ def _build_recommended_actions(
             }
         )
 
-    # 8. Clean / Aligned Identity Assurance
+    # 8. Credential & Dormancy Actions
+    if "CONSOLE_WITHOUT_MFA" in flag_codes:
+        actions.append(
+            {
+                "priority": "p1_immediate",
+                "priority_label": "P1 · Credential Security",
+                "title": f"Enforce virtual/hardware MFA for console user '{p.name}'",
+                "rationale": "Interactive console login without MFA exposes all effective permissions to password stuffing or phishing.",
+                "command": f"aws iam list-mfa-devices --user-name {p.name}",
+                "can_auto_trim": False,
+            }
+        )
+
+    for ak in p.credentials.access_keys if p.credentials.telemetry_present else []:
+        if ak.status != "Active":
+            continue
+        if (ak.age_days or 0) >= 90 and (ak.last_used_days_ago is None or ak.last_used_days_ago >= 90):
+            actions.append(
+                {
+                    "priority": "p1_immediate",
+                    "priority_label": "P1 · Stale Key",
+                    "title": f"Deactivate dormant access key {ak.key_id} ({ak.age_days}d old)",
+                    "rationale": "Deactivate unused long-lived access keys before deletion so workloads fail safely if still referenced.",
+                    "command": f"aws iam update-access-key --user-name {p.name} --access-key-id {ak.key_id} --status Inactive",
+                    "can_auto_trim": False,
+                }
+            )
+        elif (ak.age_days or 0) >= 90:
+            actions.append(
+                {
+                    "priority": "p3_hardening",
+                    "priority_label": "P3 · Key Rotation",
+                    "title": f"Rotate {ak.age_days}-day-old access key {ak.key_id} or migrate to OIDC STS role",
+                    "rationale": "Key is actively used but past the 90-day rotation threshold.",
+                    "command": f"aws iam create-access-key --user-name {p.name}",
+                    "can_auto_trim": False,
+                }
+            )
+
+    if "DORMANT_PRIVILEGED_ROLE" in flag_codes:
+        actions.append(
+            {
+                "priority": "p2_short_term",
+                "priority_label": "P2 · Dormant Role",
+                "title": f"Decommission or lock down dormant role '{p.name}' ({p.credentials.role_last_used_days_ago}d idle)",
+                "rationale": "Unused privileged compute roles expand PassRole / AssumeRole blast radius with zero operational benefit.",
+                "command": f"aws iam get-role --role-name {p.name}",
+                "can_auto_trim": False,
+            }
+        )
+
+    # 9. Clean / Aligned Identity Assurance
     if not actions:
         actions.append(
             {
@@ -1291,6 +1413,7 @@ def build_principal_dossier(
         },
         "unusual_flags": flags,
         "recommended_actions": recommended_actions,
+        "credentials": p.credentials.model_dump(),
         "affiliations": affiliations,
         "ledger": ledger,
     }
@@ -1328,10 +1451,70 @@ def build_account_review_summary(
             "total_unusual_flags": sum(d["counts"]["unusual_flags"] for d in dossiers),
             "total_excess_grants": sum(d["counts"]["excess"] for d in dossiers),
             "reviewed_count": sum(1 for d in dossiers if d["review"]["decision"] != "unreviewed"),
+            "stale_credential_count": sum(
+                1
+                for d in dossiers
+                if any(
+                    f["code"]
+                    in {
+                        "CONSOLE_WITHOUT_MFA",
+                        "NEVER_USED_ACCESS_KEY",
+                        "STALE_UNUSED_ACCESS_KEY",
+                        "ACCESS_KEY_ROTATION_OVERDUE",
+                        "DORMANT_PRIVILEGED_ROLE",
+                    }
+                    for f in d["unusual_flags"]
+                )
+            ),
         },
         "archetypes": [
             {"id": k, "label": v["label"], "summary": v["summary"]}
             for k, v in ARCHETYPES.items()
         ],
         "principals": dossiers,
+    }
+
+
+def simulate_principal_query(
+    snap: Snapshot,
+    p: Principal,
+    action: str,
+    resource: str,
+    admins: set[str],
+    review_state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Evaluate an ad-hoc `(principal, action, resource)` request and grade contract compliance."""
+    inferred_arch, _ = infer_archetype(snap, p)
+    override_arch = (review_state or {}).get("archetype_override")
+    effective_arch = override_arch if override_arch in ARCHETYPES else inferred_arch
+
+    ev = evaluate(snap, p, action, resource)
+    synthetic_stmt = Statement(
+        effect="Allow",
+        actions=[action],
+        resources=[resource],
+        conditions=ev["conditions"][0] if ev["conditions"] else {},
+    )
+    in_contract, contract_reason = _action_in_contract(
+        snap, p, effective_arch, action, resource, synthetic_stmt, admins
+    )
+
+    return {
+        "principal_arn": p.arn,
+        "principal_name": p.name,
+        "archetype_id": effective_arch,
+        "archetype_label": ARCHETYPES[effective_arch]["label"],
+        "action": action,
+        "resource": resource,
+        "status": ev["status"],
+        "conditional": ev["conditional"],
+        "conditions": ev["conditions"],
+        "in_contract": in_contract,
+        "contract_reason": contract_reason,
+        "granting": [
+            {**g, "label": _source_label(g)}
+            for g in ev["granting"]
+        ],
+        "blocking": ev["blocking"],
+        "note": ev["note"],
     }

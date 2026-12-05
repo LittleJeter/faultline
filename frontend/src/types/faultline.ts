@@ -199,6 +199,47 @@ export interface TrimPreview {
   rationale: string;
 }
 
+export interface AccessKeyTelemetry {
+  key_id: string;
+  status: 'Active' | 'Inactive';
+  age_days: number | null;
+  last_used_days_ago: number | null;
+  last_used_service: string | null;
+}
+
+export interface CredentialHygiene {
+  telemetry_present: boolean;
+  has_console_password: boolean | null;
+  mfa_enabled: boolean | null;
+  password_last_used_days_ago: number | null;
+  role_last_used_days_ago: number | null;
+  access_keys: AccessKeyTelemetry[];
+}
+
+export interface SimulationResult {
+  principal_arn: string;
+  principal_name: string;
+  archetype_id: string;
+  archetype_label: string;
+  action: string;
+  resource: string;
+  status: 'allowed' | 'explicit_deny' | 'boundary_block' | 'implicit_deny';
+  conditional: boolean;
+  conditions: Array<Record<string, unknown>>;
+  in_contract: boolean;
+  contract_reason: string;
+  granting: Array<Record<string, unknown> & { label: string }>;
+  blocking: Array<Record<string, unknown>>;
+  note: string | null;
+}
+
+export interface AuditReportPayload {
+  filename_base: string;
+  generated_at: string;
+  markdown: string;
+  json_report: Record<string, unknown>;
+}
+
 export interface PrincipalDossier {
   arn: string;
   name: string;
@@ -230,6 +271,7 @@ export interface PrincipalDossier {
   };
   unusual_flags: UnusualFlag[];
   recommended_actions: RecommendedAction[];
+  credentials: CredentialHygiene;
   affiliations: {
     groups: Array<{
       name: string;
@@ -289,6 +331,7 @@ export interface AccountReviewPayload {
     total_unusual_flags: number;
     total_excess_grants: number;
     reviewed_count: number;
+    stale_credential_count?: number;
   };
   archetypes: Array<{ id: string; label: string; summary: string }>;
   principals: PrincipalDossier[];

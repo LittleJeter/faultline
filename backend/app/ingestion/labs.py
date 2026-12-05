@@ -46,7 +46,8 @@ READONLY = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 
 
 def _user(acct: str, name: str, *, path: str = "/", inline: dict | None = None, attached: list[str] | None = None,
-          groups: list[str] | None = None, boundary: str | None = None) -> dict:
+          groups: list[str] | None = None, boundary: str | None = None,
+          creds: dict[str, Any] | None = None) -> dict:
     u: dict[str, Any] = {
         "UserName": name,
         "Path": path,
@@ -57,11 +58,14 @@ def _user(acct: str, name: str, *, path: str = "/", inline: dict | None = None, 
     }
     if boundary:
         u["PermissionsBoundary"] = {"PermissionsBoundaryType": "Policy", "PermissionsBoundaryArn": boundary}
+    if creds is not None:
+        u["CredentialTelemetry"] = creds
     return u
 
 
-def _role(acct: str, name: str, trust: dict, *, inline: dict | None = None, attached: list[str] | None = None) -> dict:
-    return {
+def _role(acct: str, name: str, trust: dict, *, inline: dict | None = None, attached: list[str] | None = None,
+          creds: dict[str, Any] | None = None) -> dict:
+    r: dict[str, Any] = {
         "RoleName": name,
         "Path": "/",
         "Arn": f"arn:aws:iam::{acct}:role/{name}",
@@ -69,6 +73,9 @@ def _role(acct: str, name: str, trust: dict, *, inline: dict | None = None, atta
         "RolePolicyList": [{"PolicyName": k, "PolicyDocument": v} for k, v in (inline or {}).items()],
         "AttachedManagedPolicies": [{"PolicyName": a.rsplit("/", 1)[-1], "PolicyArn": a} for a in attached or []],
     }
+    if creds is not None:
+        r["CredentialTelemetry"] = creds
+    return r
 
 
 def _policy(acct: str, name: str, versions: list[tuple[str, bool, dict]]) -> dict:
@@ -94,34 +101,81 @@ def startup_prod_aws() -> dict[str, Any]:
 
     return {
         "UserDetailList": [
-            _user(a, "dana.analyst", attached=[data_policy]),
+            _user(a, "dana.analyst", attached=[data_policy], creds={
+                "has_console_password": True,
+                "mfa_enabled": True,
+                "password_last_used_days_ago": 1,
+                "access_keys": [
+                    {"key_id": "AKIAIOSFODNN7DANA01", "status": "Active", "age_days": 42, "last_used_days_ago": 0, "last_used_service": "athena"},
+                ],
+            }),
             _user(a, "dev.ci", groups=["Engineering"], inline={
                 "ci-assume-deploy": _doc(_allow("sts:AssumeRole", f"arn:aws:iam::{a}:role/CIDeployRole")),
+            }, creds={
+                "has_console_password": True,
+                "mfa_enabled": True,
+                "password_last_used_days_ago": 3,
+                "access_keys": [
+                    {"key_id": "AKIAIOSFODNN7DEVCI9", "status": "Active", "age_days": 112, "last_used_days_ago": 2, "last_used_service": "sts"},
+                ],
             }),
             _user(a, "ops.engineer", groups=["Engineering"], inline={
                 "fleet-ops": _doc(_allow(["iam:PassRole", "ec2:RunInstances", "ec2:DescribeInstances"])),
+            }, creds={
+                "has_console_password": True,
+                "mfa_enabled": False,
+                "password_last_used_days_ago": 1,
+                "access_keys": [],
             }),
             _user(a, "support.lead", inline={
                 "support-key-rotation": _doc(
                     _allow(["iam:CreateAccessKey", "iam:ListAccessKeys"], f"arn:aws:iam::{a}:user/admins/*"),
                     _allow("iam:ListUsers"),
                 ),
+            }, creds={
+                "has_console_password": True,
+                "mfa_enabled": True,
+                "password_last_used_days_ago": 5,
+                "access_keys": [],
             }),
-            _user(a, "break.glass.admin", path="/admins/", attached=[ADMIN]),
+            _user(a, "break.glass.admin", path="/admins/", attached=[ADMIN], creds={
+                "has_console_password": True,
+                "mfa_enabled": True,
+                "password_last_used_days_ago": 34,
+                "access_keys": [],
+            }),
             _user(a, "intern.sandbox", boundary=boundary, inline={
                 "self-service": _doc(
                     _allow(["iam:AttachUserPolicy", "iam:ListAttachedUserPolicies"], f"arn:aws:iam::{a}:user/intern.sandbox"),
                     _allow("s3:*"),
                 ),
+            }, creds={
+                "has_console_password": True,
+                "mfa_enabled": True,
+                "password_last_used_days_ago": 2,
+                "access_keys": [],
             }),
             _user(a, "contractor.temp", attached=[deny_iam], inline={
                 "self-policy": _doc(_allow("iam:PutUserPolicy", f"arn:aws:iam::{a}:user/contractor.temp")),
+            }, creds={
+                "has_console_password": False,
+                "mfa_enabled": False,
+                "password_last_used_days_ago": None,
+                "access_keys": [
+                    {"key_id": "AKIATEMP9981UNUSED", "status": "Active", "age_days": 126, "last_used_days_ago": None, "last_used_service": None},
+                ],
             }),
             _user(a, "data.pipeline", inline={
                 "pipeline-deploy": _doc(
                     _allow("iam:PassRole", "*", {"StringEquals": {"iam:PassedToService": "lambda.amazonaws.com"}}),
                     _allow(["lambda:CreateFunction", "lambda:InvokeFunction", "lambda:GetFunction"]),
                 ),
+            }, creds={
+                "has_console_password": False,
+                "mfa_enabled": False,
+                "access_keys": [
+                    {"key_id": "AKIAPIPELINE4410OLD", "status": "Active", "age_days": 194, "last_used_days_ago": 148, "last_used_service": "lambda"},
+                ],
             }),
         ],
         "GroupDetailList": [
@@ -135,12 +189,14 @@ def startup_prod_aws() -> dict[str, Any]:
         "RoleDetailList": [
             _role(a, "CIDeployRole", _trust_aws(f"arn:aws:iam::{a}:user/dev.ci"), inline={
                 "deploy-billing-sync": _doc(_allow(["lambda:UpdateFunctionCode", "lambda:GetFunction"], billing_fn)),
-            }),
-            _role(a, "ProdAdminRole", _trust_service("lambda.amazonaws.com"), attached=[ADMIN]),
-            _role(a, "EC2FleetAdminRole", _trust_service("ec2.amazonaws.com"), attached=[ADMIN]),
+            }, creds={"role_last_used_days_ago": 2}),
+            _role(a, "ProdAdminRole", _trust_service("lambda.amazonaws.com"), attached=[ADMIN],
+                  creds={"role_last_used_days_ago": 0}),
+            _role(a, "EC2FleetAdminRole", _trust_service("ec2.amazonaws.com"), attached=[ADMIN],
+                  creds={"role_last_used_days_ago": 172}),
             _role(a, "ReportingRole", _trust_service("lambda.amazonaws.com"), inline={
                 "reporting": _doc(_allow(["s3:GetObject", "logs:PutLogEvents"])),
-            }),
+            }, creds={"role_last_used_days_ago": 1}),
         ],
         "Policies": [
             _policy(a, "DataAnalystPolicy", [
@@ -247,6 +303,11 @@ def hardened_baseline() -> dict[str, Any]:
         "UserDetailList": [
             _user(a, "dev.reader", inline={
                 "assume-audit": _doc(_allow("sts:AssumeRole", f"arn:aws:iam::{a}:role/ReadOnlyAuditRole")),
+            }, creds={
+                "has_console_password": True,
+                "mfa_enabled": True,
+                "password_last_used_days_ago": 2,
+                "access_keys": [],
             }),
             _user(a, "deploy.bot", inline={
                 "scoped-deploy": _doc(
@@ -255,18 +316,30 @@ def hardened_baseline() -> dict[str, Any]:
                     _allow(["lambda:CreateFunction", "lambda:InvokeFunction", "lambda:UpdateFunctionCode"],
                            f"arn:aws:lambda:us-east-1:{a}:function:app-*"),
                 ),
+            }, creds={
+                "has_console_password": False,
+                "mfa_enabled": False,
+                "access_keys": [
+                    {"key_id": "AKIAHARDENEDBOT001", "status": "Active", "age_days": 18, "last_used_days_ago": 1, "last_used_service": "lambda"},
+                ],
             }),
-            _user(a, "break.glass.admin", path="/admins/", attached=[ADMIN]),
+            _user(a, "break.glass.admin", path="/admins/", attached=[ADMIN], creds={
+                "has_console_password": True,
+                "mfa_enabled": True,
+                "password_last_used_days_ago": 28,
+                "access_keys": [],
+            }),
         ],
         "GroupDetailList": [],
         "RoleDetailList": [
-            _role(a, "ReadOnlyAuditRole", _trust_aws(f"arn:aws:iam::{a}:user/dev.reader"), attached=[READONLY]),
+            _role(a, "ReadOnlyAuditRole", _trust_aws(f"arn:aws:iam::{a}:user/dev.reader"), attached=[READONLY],
+                  creds={"role_last_used_days_ago": 2}),
             _role(a, "LambdaExecRole", _trust_service("lambda.amazonaws.com"), inline={
                 "logs": _doc(_allow(["logs:CreateLogStream", "logs:PutLogEvents"])),
-            }),
+            }, creds={"role_last_used_days_ago": 0}),
             _role(a, "OrgAdminRole",
                   _trust_aws(f"arn:aws:iam::{a}:root", {"Bool": {"aws:MultiFactorAuthPresent": "true"}}),
-                  attached=[ADMIN]),
+                  attached=[ADMIN], creds={"role_last_used_days_ago": 14}),
         ],
         "Policies": [],
         "Functions": [

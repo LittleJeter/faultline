@@ -31,6 +31,23 @@ class PolicyVersion(BaseModel):
     document: PolicyDocument
 
 
+class AccessKeyInfo(BaseModel):
+    key_id: str
+    status: Literal["Active", "Inactive"] = "Active"
+    age_days: int | None = None
+    last_used_days_ago: int | None = None
+    last_used_service: str | None = None
+
+
+class CredentialHygiene(BaseModel):
+    telemetry_present: bool = False
+    has_console_password: bool | None = None
+    mfa_enabled: bool | None = None
+    password_last_used_days_ago: int | None = None
+    role_last_used_days_ago: int | None = None
+    access_keys: list[AccessKeyInfo] = Field(default_factory=list)
+
+
 class ManagedPolicy(BaseModel):
     arn: str
     name: str
@@ -58,6 +75,7 @@ class Principal(BaseModel):
     groups: list[str] = Field(default_factory=list)
     permissions_boundary_arn: str | None = None
     trust_policy: PolicyDocument | None = None
+    credentials: CredentialHygiene = Field(default_factory=CredentialHygiene)
 
 
 class Group(BaseModel):

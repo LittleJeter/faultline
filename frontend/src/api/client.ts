@@ -1,11 +1,13 @@
 import type {
   AccountReviewPayload,
   AttackPath,
+  AuditReportPayload,
   EnvironmentItem,
   OverviewPayload,
   PrincipalDossier,
   ReviewDecision,
   RuleItem,
+  SimulationResult,
 } from '../types/faultline';
 
 const API = '/api/v1';
@@ -109,4 +111,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ arn, apply }),
     }),
+  simulatePrincipal: (arn: string, action: string, resource = '*') =>
+    req<SimulationResult>('/principals/simulate', {
+      method: 'POST',
+      body: JSON.stringify({ arn, action, resource }),
+    }),
+  getAuditReport: () => req<AuditReportPayload>('/export/report'),
 };

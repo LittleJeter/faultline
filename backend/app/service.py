@@ -13,6 +13,7 @@ from app.analyzer.account_review import (
     apply_principal_trim_in_memory,
     build_account_review_summary,
     build_principal_dossier,
+    simulate_principal_query,
 )
 from app.analyzer.graph_solver import ADMIN_NODE, enumerate_paths, node_kind, node_name, path_id
 from app.analyzer.privesc_catalog import PRIMITIVES
@@ -64,24 +65,30 @@ STATE_PRIORITY = {
 
 
 def seed_defaults(db: Session) -> None:
-    if not db.scalar(select(EnvironmentRecord.slug).limit(1)):
-        for idx, (slug, meta) in enumerate(LABS.items()):
-            raw = meta["builder"]()
-            snap = parse_aws_iam(raw) if meta["kind"] == "aws_iam" else parse_terraform(raw)
-            dumped = snap.model_dump(mode="json")
+    existing_envs = {e.slug: e for e in db.scalars(select(EnvironmentRecord)).all()}
+    for idx, (slug, meta) in enumerate(LABS.items()):
+        raw = meta["builder"]()
+        snap = parse_aws_iam(raw) if meta["kind"] == "aws_iam" else parse_terraform(raw)
+        dumped = snap.model_dump(mode="json")
+        if slug not in existing_envs:
             db.add(
                 EnvironmentRecord(
                     slug=slug,
                     name=meta["name"],
                     source_kind=snap.source_kind,
                     description=meta["description"],
-                    is_active=(idx == 0),
+                    is_active=(idx == 0 and not existing_envs),
                     is_builtin=True,
                     snapshot_data=dumped,
                     original_snapshot_data=dumped,
                     patches_applied=[],
                 )
             )
+        else:
+            rec = existing_envs[slug]
+            rec.original_snapshot_data = dumped
+            if not rec.patches_applied:
+                rec.snapshot_data = dumped
     existing_toggles = {t.rule_id for t in db.scalars(select(RuleToggle)).all()}
     for rule in load_rules():
         if rule.id not in existing_toggles:
@@ -579,4 +586,161 @@ def verify_or_apply_principal_trim(
         "paths_eliminated_count": max(0, before_exploitable - after_exploitable),
         "applied": applied,
         "dossier": after_dossier if applied else before_dossier,
+    }
+
+
+def simulate_principal_access(
+    db: Session, *, principal_arn: str, action: str, resource: str
+) -> dict[str, Any]:
+    env, snap, _, admins = analyze_active_environment(db)
+    p = snap.principals.get(principal_arn)
+    if not p:
+        raise KeyError(f"Principal '{principal_arn}' not found in active environment")
+    if not action.strip():
+        raise ValueError("Action is required (e.g., s3:DeleteBucket or iam:CreateAccessKey)")
+    review_map = _review_state_map(db, env.slug)
+    return simulate_principal_query(
+        snap,
+        p,
+        action.strip(),
+        (resource or "*").strip() or "*",
+        admins,
+        review_state=review_map.get(principal_arn),
+    )
+
+
+def build_audit_report(db: Session) -> dict[str, Any]:
+    ov = build_overview(db)
+    _, snap, paths, admins = analyze_active_environment(db, include_remediation=True)
+    env_info = ov["environment"]
+    kpis = ov["kpis"]
+    review_map = _review_state_map(db, env_info["slug"])
+    review = build_account_review_summary(snap, admins, paths, review_map)
+    generated_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+    exploitable = [p for p in paths if p["coverage_state"] != "blocked_by_guardrail"]
+    silent_paths = [p for p in paths if p["coverage_state"] == "silent_blind_spot"]
+    drifted = [
+        d for d in review["principals"] if d["posture"] in ("critical_drift", "excess_drift")
+    ]
+
+    lines: list[str] = [
+        f"# Faultline IAM Posture & Access Review Sign-Off — {env_info['name']}",
+        "",
+        f"- **Generated:** {generated_at}",
+        f"- **Account / Source:** `{env_info['account_id']}` (`{env_info['source_kind']}`)",
+        f"- **Principals Audited:** {review['summary']['total_principals']} "
+        f"({review['summary']['reviewed_count']} reviewed, {len(drifted)} drifted, "
+        f"{review['summary']['stale_credential_count']} with credential/dormancy flags)",
+        f"- **Escalation Paths:** {kpis['exploitable_paths']} exploitable "
+        f"({kpis['silent_blind_spots']} silent blind spots, {kpis['monitored_paths']} monitored, "
+        f"{kpis['blocked_by_guardrail']} guardrail-blocked)",
+        f"- **CloudTrail Detection Coverage:** {kpis['coverage_percent']}% "
+        f"({kpis['active_rules']}/{kpis['total_rules']} YAML rules enabled)",
+        "",
+        "---",
+        "",
+        "## 1. Silent Detection Blind Spots & Exploitable Escalation Chains",
+        "",
+    ]
+
+    if not exploitable:
+        lines.append("Zero exploitable privilege-escalation paths detected in this snapshot.")
+        lines.append("")
+    else:
+        for p in exploitable:
+            badge = (
+                "SILENT BLIND SPOT"
+                if p["coverage_state"] == "silent_blind_spot"
+                else p["coverage_state"].upper()
+            )
+            lines.append(
+                f"### [{badge}] {p['title']} ({p['hop_count']} hop{'s' if p['hop_count'] > 1 else ''})"
+            )
+            lines.append(f"- **Chain:** `{p['subtitle']}` (`{', '.join(p['mitre_techniques'])}`)")
+            if p.get("remediation"):
+                lines.append(f"- **Fix Rationale:** {p['remediation']['rationale']}")
+            lines.append("")
+
+    lines.extend(
+        [
+            "---",
+            "",
+            "## 2. Principal Entitlement & Credential Hygiene Review",
+            "",
+            "| Principal | Kind | Contract | Posture | Excess | Flags | Reviewer Verdict | Notes |",
+            "|---|---|---|---|---:|---:|---|---|",
+        ]
+    )
+    for d in review["principals"]:
+        lines.append(
+            f"| `{d['name']}` | {d['kind']} | {d['archetype']['label']} | "
+            f"`{d['posture']}` | {d['counts']['excess']} | {d['counts']['unusual_flags']} | "
+            f"**{d['review']['decision']}** | {d['review']['notes'] or '—'} |"
+        )
+    lines.append("")
+
+    if drifted:
+        lines.extend(["### Priority Account Remediations", ""])
+        for d in drifted:
+            lines.append(f"#### `{d['name']}` ({d['archetype']['label']})")
+            for f in d["unusual_flags"]:
+                lines.append(f"- **[{f['severity'].upper()}] `{f['code']}`** — {f['title']} (`{f['evidence']}`)")
+            for act in d["recommended_actions"]:
+                cmd_part = f" — `{act['command']}`" if act.get("command") else ""
+                lines.append(f"  - *{act['priority_label']}:* {act['title']}{cmd_part}")
+            lines.append("")
+
+    lines.extend(
+        [
+            "---",
+            "",
+            "## 3. Unmodeled Boundaries & Verification Notes",
+            "",
+        ]
+    )
+    for b in ov["unmodeled_boundaries"]:
+        lines.append(f"- **{b['area']}:** {b['detail']}")
+
+    json_report = {
+        "generated_at": generated_at,
+        "environment": env_info,
+        "kpis": kpis,
+        "silent_blind_spot_count": len(silent_paths),
+        "exploitable_paths": [
+            {
+                "id": p["id"],
+                "title": p["title"],
+                "subtitle": p["subtitle"],
+                "coverage_state": p["coverage_state"],
+                "confidence": p["confidence"],
+                "mitre_techniques": p["mitre_techniques"],
+                "remediation_rationale": (p.get("remediation") or {}).get("rationale"),
+            }
+            for p in exploitable
+        ],
+        "account_review_summary": review["summary"],
+        "principals": [
+            {
+                "name": d["name"],
+                "arn": d["arn"],
+                "kind": d["kind"],
+                "contract": d["archetype"]["label"],
+                "posture": d["posture"],
+                "decision": d["review"]["decision"],
+                "notes": d["review"]["notes"],
+                "excess_grants": [e["action"] for e in d["ledger"]["excess"]],
+                "unusual_flags": [f["code"] for f in d["unusual_flags"]],
+                "recommended_actions": d["recommended_actions"],
+            }
+            for d in review["principals"]
+        ],
+        "unmodeled_boundaries": ov["unmodeled_boundaries"],
+    }
+
+    return {
+        "filename_base": f"faultline-audit-{env_info['slug']}",
+        "generated_at": generated_at,
+        "markdown": "\n".join(lines) + "\n",
+        "json_report": json_report,
     }

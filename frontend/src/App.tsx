@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Compass,
+  Copy,
+  Download,
+  FileText,
   Grid,
   Moon,
   RotateCcw,
@@ -9,6 +12,7 @@ import {
   UploadCloud,
   UserCheck,
   Waypoints,
+  X,
 } from 'lucide-react';
 import { api } from './api/client';
 import { CoverageBadge } from './components/CoverageBadge';
@@ -20,6 +24,7 @@ import { ImportPage } from './pages/ImportPage';
 import type {
   AccountReviewPayload,
   AttackPath,
+  AuditReportPayload,
   EnvironmentItem,
   OverviewPayload,
   RuleItem,
@@ -64,6 +69,11 @@ export function App() {
   const [scheme, setScheme] = useState<Scheme>(() => readScheme());
   const paletteRef = useRef<HTMLDialogElement>(null);
 
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportFmt, setReportFmt] = useState<'markdown' | 'json'>('markdown');
+  const [reportData, setReportData] = useState<AuditReportPayload | null>(null);
+  const reportRef = useRef<HTMLDialogElement>(null);
+
   const notify = useCallback((msg: string) => setToast(msg), []);
 
   useEffect(() => {
@@ -93,6 +103,40 @@ export function App() {
       dlg.close();
     }
   }, [paletteOpen]);
+
+  useEffect(() => {
+    const dlg = reportRef.current;
+    if (!dlg) return;
+    if (reportOpen && !dlg.open) {
+      dlg.showModal();
+    } else if (!reportOpen && dlg.open) {
+      dlg.close();
+    }
+  }, [reportOpen]);
+
+  const handleOpenReport = async () => {
+    const rep = await api.getAuditReport();
+    setReportData(rep);
+    setReportOpen(true);
+  };
+
+  const handleDownloadReport = () => {
+    if (!reportData) return;
+    const isMd = reportFmt === 'markdown';
+    const content = isMd
+      ? reportData.markdown
+      : JSON.stringify(reportData.json_report, null, 2);
+    const blob = new Blob([content], {
+      type: isMd ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${reportData.filename_base}.${isMd ? 'md' : 'json'}`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(`Downloaded ${a.download}`);
+  };
 
   const refreshAll = useCallback(async () => {
     try {
@@ -152,6 +196,12 @@ export function App() {
   const kpis = overview?.kpis;
 
   const paletteMatches = [
+    {
+      id: 'export-audit-report',
+      group: 'Export',
+      label: 'Export Access Review & Purple-Team Sign-Off Report (Markdown / JSON)',
+      run: () => void handleOpenReport(),
+    },
     ...environments.map((e) => ({
       id: `env-${e.slug}`,
       group: 'Snapshot',
@@ -273,6 +323,14 @@ export function App() {
               {overview.environment.source_kind === 'terraform_plan' ? 'TF Plan' : 'AWS IAM'}
             </span>
           )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void handleOpenReport()}
+            title="Export Access Review & Posture Sign-Off Report"
+          >
+            <FileText size={13} /> Export
+          </button>
           <button
             type="button"
             className="btn"
@@ -506,6 +564,101 @@ export function App() {
               <span style={{ fontSize: '0.84rem', fontWeight: 500 }}>{m.label}</span>
             </button>
           ))}
+        </div>
+      </dialog>
+
+      {/* Sign-Off Audit Report Export Modal */}
+      <dialog
+        ref={reportRef}
+        className="fl-dialog fl-report-dialog"
+        aria-label="Export Access Review & Posture Report"
+        onClose={() => setReportOpen(false)}
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        <div
+          style={{
+            padding: '14px 18px',
+            borderBottom: '1px solid var(--line)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <strong style={{ fontSize: '0.94rem' }}>
+              IAM Posture &amp; Access Review Sign-Off Report
+            </strong>
+            <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+              Ready for PR comments, Jira change tickets, or quarterly compliance sign-off
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="mode-tabs" role="group" aria-label="Report format">
+              <button
+                type="button"
+                className="mode-tab"
+                aria-pressed={reportFmt === 'markdown'}
+                onClick={() => setReportFmt('markdown')}
+              >
+                Markdown
+              </button>
+              <button
+                type="button"
+                className="mode-tab"
+                aria-pressed={reportFmt === 'json'}
+                onClick={() => setReportFmt('json')}
+              >
+                JSON
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                if (!reportData) return;
+                const txt =
+                  reportFmt === 'markdown'
+                    ? reportData.markdown
+                    : JSON.stringify(reportData.json_report, null, 2);
+                void navigator.clipboard.writeText(txt);
+                notify('Copied audit report to clipboard');
+              }}
+            >
+              <Copy size={13} /> Copy
+            </button>
+            <button type="button" className="btn btn-accent" onClick={handleDownloadReport}>
+              <Download size={13} /> Download .{reportFmt === 'markdown' ? 'md' : 'json'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              aria-label="Close export modal"
+              onClick={() => setReportOpen(false)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+        <div style={{ padding: 16 }}>
+          <pre
+            className="sbs-code mono"
+            style={{
+              maxHeight: '62dvh',
+              border: '1px solid var(--line)',
+              borderRadius: 10,
+              whiteSpace: reportFmt === 'markdown' ? 'pre-wrap' : 'pre',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {reportData
+              ? reportFmt === 'markdown'
+                ? reportData.markdown
+                : JSON.stringify(reportData.json_report, null, 2)
+              : 'Generating report…'}
+          </pre>
         </div>
       </dialog>
 

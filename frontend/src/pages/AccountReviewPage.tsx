@@ -7,13 +7,16 @@ import {
   Copy,
   FileCode2,
   GitBranch,
+  KeyRound,
   Layers,
+  Play,
   RotateCcw,
   Scissors,
   Search,
   Shield,
   ShieldAlert,
   Sparkles,
+  Terminal,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -24,6 +27,7 @@ import type {
   PrincipalDossier,
   PrincipalPosture,
   ReviewDecision,
+  SimulationResult,
 } from '../types/faultline';
 
 interface AccountReviewPageProps {
@@ -68,6 +72,14 @@ const DECISIONS: Array<{ id: ReviewDecision; label: string }> = [
   { id: 'revoke', label: 'Revoke' },
 ];
 
+const SIM_PROBES: Array<{ label: string; action: string; resource: string }> = [
+  { label: 's3:GetObject', action: 's3:GetObject', resource: 'arn:aws:s3:::acme-datalake/report.parquet' },
+  { label: 's3:DeleteBucket', action: 's3:DeleteBucket', resource: 'arn:aws:s3:::acme-datalake' },
+  { label: 'iam:CreateAccessKey', action: 'iam:CreateAccessKey', resource: '*' },
+  { label: 'iam:AttachUserPolicy', action: 'iam:AttachUserPolicy', resource: '*' },
+  { label: 'kms:Decrypt', action: 'kms:Decrypt', resource: '*' },
+];
+
 export function AccountReviewPage({
   reviewData,
   selectedPrincipalArn,
@@ -88,6 +100,9 @@ export function AccountReviewPage({
     rationale: string;
     applied: boolean;
   } | null>(null);
+  const [simAction, setSimAction] = useState('s3:GetObject');
+  const [simResource, setSimResource] = useState('*');
+  const [simResult, setSimResult] = useState<SimulationResult | null>(null);
 
   const principals = reviewData?.principals ?? [];
   const archetypes = reviewData?.archetypes ?? [];
@@ -129,6 +144,7 @@ export function AccountReviewPage({
     setDossier(detail);
     setNoteDraft(detail.review.notes || '');
     setTrimProof(null);
+    setSimResult(null);
   }, []);
 
   useEffect(() => {
@@ -222,6 +238,22 @@ export function AccountReviewPage({
   const selectByName = (name: string) => {
     const found = principals.find((p) => p.name === name);
     if (found) onSelectPrincipal(found.arn);
+  };
+
+  const runSimulation = async (overrideAct?: string, overrideRes?: string) => {
+    if (!dossier) return;
+    const act = (overrideAct ?? simAction).trim();
+    const res = (overrideRes ?? simResource).trim() || '*';
+    if (!act) return;
+    if (overrideAct !== undefined) setSimAction(overrideAct);
+    if (overrideRes !== undefined) setSimResource(overrideRes);
+    setBusy(true);
+    try {
+      const out = await api.simulatePrincipal(dossier.arn, act, res);
+      setSimResult(out);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -437,6 +469,93 @@ export function AccountReviewPage({
                     ))}
                   </div>
                 </div>
+              </div>
+
+              {/* Credential & Access Key Hygiene Bar */}
+              <div
+                style={{
+                  marginTop: 12,
+                  paddingTop: 12,
+                  borderTop: '1px solid var(--line)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: '0.74rem',
+                    fontWeight: 620,
+                    color: 'var(--ink-muted)',
+                  }}
+                >
+                  <KeyRound size={13} color="var(--accent)" /> Credential Hygiene:
+                </span>
+
+                {!dossier.credentials?.telemetry_present ? (
+                  <span className="chip">
+                    Telemetry Not in Snapshot (Static Plan — credential age &amp; MFA not assumed)
+                  </span>
+                ) : dossier.kind === 'role' ? (
+                  <span
+                    className={`chip tabular ${
+                      (dossier.credentials.role_last_used_days_ago ?? 0) >= 90
+                        ? 'chip-silent'
+                        : 'chip-monitored'
+                    }`}
+                  >
+                    RoleLastUsed:{' '}
+                    {dossier.credentials.role_last_used_days_ago === null
+                      ? 'Never assumed'
+                      : `${dossier.credentials.role_last_used_days_ago}d ago`}
+                  </span>
+                ) : (
+                  <>
+                    <span
+                      className={`chip ${
+                        dossier.credentials.has_console_password
+                          ? dossier.credentials.mfa_enabled
+                            ? 'chip-monitored'
+                            : 'chip-silent'
+                          : ''
+                      }`}
+                    >
+                      {dossier.credentials.has_console_password
+                        ? dossier.credentials.mfa_enabled
+                          ? `Console + MFA (used ${dossier.credentials.password_last_used_days_ago ?? 0}d ago)`
+                          : 'Console Active · NO MFA'
+                        : 'Console Sign-In Disabled'}
+                    </span>
+
+                    {dossier.credentials.access_keys.length === 0 ? (
+                      <span className="chip chip-monitored">0 Active Access Keys</span>
+                    ) : (
+                      dossier.credentials.access_keys.map((ak) => {
+                        const isDormant =
+                          (ak.age_days ?? 0) >= 90 &&
+                          (ak.last_used_days_ago === null || ak.last_used_days_ago >= 90);
+                        const isOverdue = !isDormant && (ak.age_days ?? 0) >= 90;
+                        return (
+                          <span
+                            key={ak.key_id}
+                            className={`chip mono tabular ${
+                              isDormant ? 'chip-silent' : isOverdue ? 'chip-warn' : 'chip-monitored'
+                            }`}
+                          >
+                            {ak.key_id} · {ak.age_days ?? '?'}d old ·{' '}
+                            {ak.last_used_days_ago === null
+                              ? 'never used'
+                              : `used ${ak.last_used_days_ago}d ago`}
+                          </span>
+                        );
+                      })
+                    )}
+                  </>
+                )}
               </div>
 
               {/* Reviewer Notes Inline Bar */}
@@ -1071,6 +1190,131 @@ export function AccountReviewPage({
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* Section 3.5: Interactive "Can They Do X?" Policy Simulator */}
+            <div className="surface-box" style={{ padding: '18px 22px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  marginBottom: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 650, fontSize: '0.92rem' }}>
+                  <Terminal size={16} color="var(--accent)" />
+                  <span>&ldquo;Can {dossier.name} Do X?&rdquo; — Live Policy Simulator</span>
+                </div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--ink-faint)' }}>
+                  Evaluates Allow, Explicit Deny, PermissionsBoundary &amp; {dossier.archetype.label} contract
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', alignSelf: 'center' }}>
+                  Quick probes:
+                </span>
+                {SIM_PROBES.map((pr) => (
+                  <button
+                    key={pr.label}
+                    type="button"
+                    className="chip chip-link mono"
+                    disabled={busy}
+                    onClick={() => {
+                      const targetRes =
+                        pr.action === 'iam:AttachUserPolicy' ? dossier.arn : pr.resource;
+                      void runSimulation(pr.action, targetRes);
+                    }}
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+              </div>
+
+              <form
+                className="sim-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runSimulation();
+                }}
+              >
+                <input
+                  type="text"
+                  className="input mono"
+                  value={simAction}
+                  onChange={(e) => setSimAction(e.target.value)}
+                  placeholder="IAM Action (e.g., s3:DeleteBucket)"
+                  aria-label="Simulated IAM action"
+                />
+                <input
+                  type="text"
+                  className="input mono"
+                  value={simResource}
+                  onChange={(e) => setSimResource(e.target.value)}
+                  placeholder="Resource ARN (default *)"
+                  aria-label="Simulated resource ARN"
+                />
+                <button type="submit" className="btn btn-accent" disabled={busy}>
+                  <Play size={13} /> Simulate
+                </button>
+              </form>
+
+              {simResult && (
+                <div className="sim-result-box">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                    <span
+                      className={`chip ${
+                        simResult.status === 'allowed'
+                          ? simResult.in_contract
+                            ? 'chip-monitored'
+                            : 'chip-silent'
+                          : simResult.status === 'implicit_deny'
+                            ? ''
+                            : 'chip-guard'
+                      }`}
+                    >
+                      {simResult.status === 'allowed'
+                        ? simResult.in_contract
+                          ? 'ALLOWED (In-Contract)'
+                          : 'ALLOWED (Out-of-Contract Drift)'
+                        : simResult.status === 'boundary_block'
+                          ? 'BLOCKED BY PERMISSIONS BOUNDARY'
+                          : simResult.status === 'explicit_deny'
+                            ? 'BLOCKED BY EXPLICIT DENY'
+                            : 'IMPLICIT DENY'}
+                    </span>
+                    <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                      {simResult.action} → {simResult.resource}
+                    </span>
+                    {simResult.conditional && (
+                      <span className="chip chip-guard">Conditional Context Required</span>
+                    )}
+                  </div>
+
+                  <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+                    <strong>Contract Check:</strong> {simResult.contract_reason}
+                  </div>
+
+                  {simResult.granting.length > 0 && (
+                    <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', marginTop: 4 }}>
+                      <strong>Matched Allow:</strong>{' '}
+                      {simResult.granting.map((g) => g.label).join(', ')}
+                    </div>
+                  )}
+
+                  {simResult.blocking.length > 0 && (
+                    <div style={{ fontSize: '0.76rem', color: 'var(--guard)', marginTop: 4 }}>
+                      <strong>Guardrail Blocker:</strong>{' '}
+                      {simResult.blocking
+                        .map((b) => String(b.policy_name ?? b.source ?? 'Policy'))
+                        .join(', ')}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Section 4: Side-by-Side Least-Privilege Trim Preview & In-Memory Verifier */}

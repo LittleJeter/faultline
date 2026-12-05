@@ -15,6 +15,7 @@ from app.database import Base, EnvironmentRecord, RuleToggle, SessionLocal, engi
 from app.detections.engine import load_rules
 from app.service import (
     analyze_active_environment,
+    build_audit_report,
     build_overview,
     clear_environment_reviews,
     get_principal_dossier_payload,
@@ -23,6 +24,7 @@ from app.service import (
     list_rules_payload,
     record_replay_run,
     seed_defaults,
+    simulate_principal_access,
     update_principal_review_state,
     verify_or_apply_patch,
     verify_or_apply_principal_trim,
@@ -81,6 +83,12 @@ class PrincipalReviewBody(BaseModel):
 class PrincipalTrimBody(BaseModel):
     arn: str
     apply: bool = False
+
+
+class PrincipalSimulateBody(BaseModel):
+    arn: str
+    action: str
+    resource: str = "*"
 
 
 @app.get("/api/health")
@@ -276,6 +284,28 @@ def api_trim_principal(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/principals/simulate")
+def api_simulate_principal(
+    payload: PrincipalSimulateBody, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    try:
+        return simulate_principal_access(
+            db,
+            principal_arn=payload.arn,
+            action=payload.action,
+            resource=payload.resource,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/export/report")
+def api_export_report(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return build_audit_report(db)
 
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
