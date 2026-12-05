@@ -223,8 +223,8 @@ export function WorkbenchInspector({
                 fontSize: '0.8rem',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                <strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+                <strong style={{ minWidth: 0 }}>
                   Hop {h.hop_index + 1}: {h.primitive_name}
                 </strong>
                 <span

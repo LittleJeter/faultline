@@ -126,6 +126,12 @@ pre,
   font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+:not(pre).mono,
+code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }
@@ -181,9 +187,11 @@ pre,
   place-items: center;
 }
 
-/* Segmented Mode Tabs inside Top Toolbar */
+/* Segmented Mode Tabs inside Top Toolbar & Cards */
 .mode-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 3px;
   border-radius: 9px;
   background: var(--fill);
@@ -235,7 +243,7 @@ pre,
 /* 2-Column Studio Workbench: Narrow Fracture Navigator + Dot-Grid Canvas/Diff Split */
 .workbench {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: 304px minmax(0, 1fr);
   flex: 1;
   min-height: calc(100dvh - 54px);
 }
@@ -303,6 +311,9 @@ pre,
   color: inherit;
   cursor: pointer;
   width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   transition: background 120ms ease, border-color 120ms ease;
 }
 
@@ -391,7 +402,7 @@ pre,
 /* Side-by-Side Before / After Code Diff Panes (Xcode Version Editor) */
 .sbs-diff {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
   border: 1px solid var(--line);
   border-radius: 12px;
   overflow: hidden;
@@ -401,6 +412,7 @@ pre,
   display: flex;
   flex-direction: column;
   min-width: 0;
+  border-block-end: 1px solid var(--line);
 }
 
 .sbs-pane + .sbs-pane {
@@ -416,6 +428,10 @@ pre,
   border-block-end: 1px solid var(--line);
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .sbs-code {
@@ -442,6 +458,17 @@ pre,
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 20px 22px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.rules-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 18px;
+  align-items: start;
 }
 
 /* Buttons, Pills, Switches */
@@ -496,7 +523,12 @@ pre,
   font-weight: 550;
   background: var(--fill);
   color: var(--ink-muted);
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
+  text-align: start;
 }
 
 .chip-silent {
@@ -557,6 +589,9 @@ pre,
   background: var(--pane-subtle);
   border: 1px solid var(--line);
   border-inline-start-width: 3.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .anomaly-card.sev-critical {
   border-inline-start-color: var(--silent);
@@ -569,9 +604,40 @@ pre,
   border-inline-start-color: var(--guard);
 }
 
+.rec-action-card {
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--pane-subtle);
+  border: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.rec-cmd {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rec-cmd code {
+  font-size: 0.73rem;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .affiliation-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 14px;
 }
 
@@ -595,6 +661,9 @@ pre,
   border-radius: 9px;
   background: var(--pane-subtle);
   border: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .aff-path-btn {
@@ -611,7 +680,7 @@ pre,
 
 .ledger-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
   gap: 12px;
 }
 
@@ -622,6 +691,7 @@ pre,
   display: flex;
   flex-direction: column;
   background: var(--canvas);
+  min-width: 0;
 }
 
 .ledger-col-head {
@@ -631,6 +701,7 @@ pre,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   background: var(--pane-subtle);
   border-block-end: 1px solid var(--line);
 }
@@ -649,6 +720,9 @@ pre,
   border-radius: 8px;
   background: var(--pane);
   border: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .ledger-item-excess {
@@ -658,9 +732,8 @@ pre,
 .ledger-res {
   font-size: 0.7rem;
   color: var(--ink-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   margin-top: 2px;
 }
 
@@ -754,7 +827,7 @@ dialog.fl-dialog::backdrop {
   font-weight: 500;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1040px) {
   .workbench {
     grid-template-columns: 1fr;
   }

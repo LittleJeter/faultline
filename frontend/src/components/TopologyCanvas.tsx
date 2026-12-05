@@ -25,11 +25,11 @@ export function TopologyCanvas({
     { title: 'ADMIN BOUNDARY', items: admins },
   ].filter((c) => c.items.length > 0);
 
-  const nodeW = 178;
-  const nodeH = 42;
-  const rowGap = 54;
-  const colSpan = 285;
-  const padX = 26;
+  const nodeW = 208;
+  const nodeH = 44;
+  const rowGap = 56;
+  const colSpan = 304;
+  const padX = 24;
   const padTop = 38;
   const padBottom = 20;
 
@@ -49,7 +49,7 @@ export function TopologyCanvas({
   const activePath = paths.find((p) => p.id === selectedPathId) ?? null;
   const activeNodeSet = new Set(activePath?.nodes.map((n) => n.id) ?? []);
 
-  const trunc = (s: string, max = 21) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+  const trunc = (s: string, max = 23) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
   // Map clicking a node to selecting the highest-priority path involving that node,
   // or opening its Account Review dossier if it has no attack path.
@@ -107,13 +107,17 @@ export function TopologyCanvas({
       </div>
 
       <svg
-        width={svgW}
-        height={svgH}
         viewBox={`0 0 ${svgW} ${svgH}`}
         role="img"
         aria-label="Account IAM Fracture Topology Canvas"
-        style={{ display: 'block', margin: '0 auto' }}
+        style={{ width: '100%', maxWidth: svgW, height: 'auto', display: 'block', margin: '0 auto' }}
       >
+        <defs>
+          <clipPath id="fl-node-text-clip">
+            <rect x={18} y={2} width={nodeW - 26} height={nodeH - 4} rx={4} />
+          </clipPath>
+        </defs>
+
         {/* Column Headers */}
         {columns.map((col, cIdx) => (
           <text
@@ -188,6 +192,8 @@ export function TopologyCanvas({
               ? 'var(--silent)'
               : 'var(--accent)';
 
+          const pillW = Math.max(84, h.primitive_id.length * 7.6 + 22);
+
           return (
             <g key={`active-${hIdx}`}>
               <path
@@ -198,9 +204,9 @@ export function TopologyCanvas({
                 strokeDasharray={isBlocked ? '3 4' : !h.detected ? '7 4' : undefined}
               />
               <rect
-                x={mx - 42}
+                x={mx - pillW / 2}
                 y={my - 11}
-                width={84}
+                width={pillW}
                 height={22}
                 rx={6}
                 fill="var(--pane)"
@@ -267,18 +273,20 @@ export function TopologyCanvas({
                       : 'var(--accent)'
                 }
               />
-              <text x={20} y={19} fill="var(--ink)" fontSize="11" fontWeight="600">
-                {trunc(n.name)}
-              </text>
-              <text x={20} y={32} fill="var(--ink-faint)" fontSize="9.2">
-                {n.kind === 'admin'
-                  ? 'Admin Target'
-                  : n.has_boundary
-                    ? `${n.kind} · boundary`
-                    : (n.unusual_flags ?? 0) > 0
-                      ? `${n.kind} · ${n.unusual_flags} unusual`
-                      : n.kind}
-              </text>
+              <g clipPath="url(#fl-node-text-clip)">
+                <text x={20} y={19} fill="var(--ink)" fontSize="11" fontWeight="600">
+                  {trunc(n.name)}
+                </text>
+                <text x={20} y={33} fill="var(--ink-faint)" fontSize="9.2">
+                  {n.kind === 'admin'
+                    ? 'Admin Target'
+                    : n.has_boundary
+                      ? `${n.kind} · boundary`
+                      : (n.unusual_flags ?? 0) > 0
+                        ? `${n.kind} · ${n.unusual_flags} unusual`
+                        : n.kind}
+                </text>
+              </g>
             </g>
           );
         })}

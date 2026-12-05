@@ -15,6 +15,8 @@ def test_account_review_affiliations_ledger_and_unusual_flags(client: TestClient
     assert "UNUSUAL_INLINE_ON_GROUP_USER" in codes_dev
     assert "PEER_GROUP_OUTLIER" in codes_dev
     assert "SHADOW_ADMIN_REACHABLE" in codes_dev
+    assert len(dev_ci["recommended_actions"]) >= 2
+    assert any("ci-assume-deploy" in a["title"] for a in dev_ci["recommended_actions"])
     assert dev_ci["affiliations"]["groups"][0]["name"] == "Engineering"
     assert "ops.engineer" in dev_ci["affiliations"]["peer_principals"]
     assert dev_ci["affiliations"]["outbound_roles"][0]["role_name"] == "CIDeployRole"

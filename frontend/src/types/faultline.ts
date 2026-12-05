@@ -169,6 +169,16 @@ export interface UnusualFlag {
   evidence: string;
 }
 
+export interface RecommendedAction {
+  priority: 'p1_immediate' | 'p2_short_term' | 'p3_hardening' | 'aligned';
+  priority_label: string;
+  title: string;
+  rationale: string;
+  command: string | null;
+  can_auto_trim: boolean;
+  jump_path_id?: string;
+}
+
 export interface LedgerEntry {
   action: string;
   resource: string;
@@ -219,6 +229,7 @@ export interface PrincipalDossier {
     related_paths: number;
   };
   unusual_flags: UnusualFlag[];
+  recommended_actions: RecommendedAction[];
   affiliations: {
     groups: Array<{
       name: string;

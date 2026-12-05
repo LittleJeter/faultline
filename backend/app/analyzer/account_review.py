@@ -1027,6 +1027,207 @@ def review_status_grade(flags: list[dict[str, Any]], excess_count: int) -> str:
     return "aligned"
 
 
+def _build_recommended_actions(
+    snap: Snapshot,
+    p: Principal,
+    archetype_id: str,
+    ledger: dict[str, list[dict[str, Any]]],
+    flags: list[dict[str, Any]],
+    affiliations: dict[str, Any],
+    trim_preview: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Synthesize concrete, prioritized remediation & detection steps for `p`."""
+    actions: list[dict[str, Any]] = []
+    flag_codes = {f["code"] for f in flags}
+
+    # 1. Compute / non-admin user holding full AdministratorAccess
+    if "OVERPRIVILEGED_SERVICE_ROLE" in flag_codes or "UNEXPECTED_ADMIN_USER" in flag_codes:
+        admin_pol = next(
+            (pol for pol in affiliations["policies"] if "AdministratorAccess" in pol["name"]),
+            None,
+        )
+        pol_arn = (admin_pol and admin_pol["arn"]) or "arn:aws:iam::aws:policy/AdministratorAccess"
+        cmd = (
+            f"aws iam detach-role-policy --role-name {p.name} --policy-arn {pol_arn}"
+            if p.kind == "role"
+            else f"aws iam detach-user-policy --user-name {p.name} --policy-arn {pol_arn}"
+        )
+        actions.append(
+            {
+                "priority": "p1_immediate",
+                "priority_label": "P1 · Immediate",
+                "title": f"Detach AdministratorAccess from {p.kind} '{p.name}'",
+                "rationale": (
+                    f"Replace unrestricted *:* privileges with a scoped customer-managed policy matching "
+                    f"the {ARCHETYPES[archetype_id]['label']} contract."
+                ),
+                "command": cmd,
+                "can_auto_trim": trim_preview is not None,
+            }
+        )
+
+    # 2. Dormant *:* policy versions on attached customer-managed policy
+    if "DORMANT_ADMIN_POLICY_VERSION" in flag_codes:
+        for arn, _ in attached_policy_arns(snap, p):
+            pol = snap.policies.get(arn)
+            if not pol:
+                continue
+            for ver in pol.versions:
+                if not ver.is_default and any(
+                    s.effect == "Allow" and "*" in s.actions and "*" in s.resources
+                    for s in ver.document.statements
+                ):
+                    actions.append(
+                        {
+                            "priority": "p1_immediate",
+                            "priority_label": "P1 · Immediate",
+                            "title": f"Delete dormant admin version {ver.version_id} on '{pol.name}'",
+                            "rationale": (
+                                f"Retained version {ver.version_id} grants *:* and turns iam:SetDefaultPolicyVersion "
+                                "into a one-call silent privilege escalation."
+                            ),
+                            "command": f"aws iam delete-policy-version --policy-arn {arn} --version-id {ver.version_id}",
+                            "can_auto_trim": trim_preview is not None,
+                        }
+                    )
+
+    # 3. Direct inline policy on group-managed user or excess contract grants
+    if "UNUSUAL_INLINE_ON_GROUP_USER" in flag_codes:
+        for iname in p.inline_policies:
+            actions.append(
+                {
+                    "priority": "p1_immediate",
+                    "priority_label": "P1 · Immediate",
+                    "title": f"Remove out-of-band inline policy '{iname}' from user '{p.name}'",
+                    "rationale": (
+                        f"'{p.name}' already inherits baseline permissions via group ({', '.join(p.groups)}); "
+                        "move legitimate shared access into group/role policies and remove bespoke user grants."
+                    ),
+                    "command": f"aws iam delete-user-policy --user-name {p.name} --policy-name {iname}",
+                    "can_auto_trim": trim_preview is not None,
+                }
+            )
+    elif ledger["excess"] and "OVERPRIVILEGED_SERVICE_ROLE" not in flag_codes and "UNEXPECTED_ADMIN_USER" not in flag_codes:
+        excess_list = ", ".join(dict.fromkeys(e["action"] for e in ledger["excess"]))
+        if p.inline_policies:
+            first_inline = next(iter(p.inline_policies.keys()))
+            cmd = (
+                f"aws iam put-{p.kind}-policy --{p.kind}-name {p.name} "
+                f"--policy-name {first_inline} --policy-document file://trimmed-policy.json"
+            )
+        elif p.attached_policy_arns:
+            cmd = (
+                f"aws iam create-policy-version --policy-arn {p.attached_policy_arns[0]} "
+                "--policy-document file://trimmed-policy.json --set-as-default"
+            )
+        else:
+            cmd = f"# Review excess actions on {p.arn}: {excess_list}"
+        actions.append(
+            {
+                "priority": "p1_immediate" if "SHADOW_ADMIN_REACHABLE" in flag_codes else "p2_short_term",
+                "priority_label": "P1 · Immediate" if "SHADOW_ADMIN_REACHABLE" in flag_codes else "P2 · Short-Term",
+                "title": f"Trim {len(ledger['excess'])} out-of-contract grant(s) ({excess_list})",
+                "rationale": (
+                    f"Scopes '{p.name}' back down to its {ARCHETYPES[archetype_id]['label']} baseline "
+                    "and removes unused mutation or PassRole surface."
+                ),
+                "command": cmd,
+                "can_auto_trim": trim_preview is not None,
+            }
+        )
+
+    # 4. Silent Detection Blind Spot Warning on Related Paths
+    silent_paths = [
+        rp for rp in affiliations["related_paths"] if rp["coverage_state"] == "silent_blind_spot"
+    ]
+    if silent_paths:
+        actions.append(
+            {
+                "priority": "p2_short_term",
+                "priority_label": "P2 · Detection Coverage",
+                "title": f"Close {len(silent_paths)} silent CloudTrail blind spot(s) involving '{p.name}'",
+                "rationale": (
+                    f"Escalation chain ({silent_paths[0]['subtitle']}) executes without triggering active "
+                    "CloudTrail rules. Enable matching Detection-as-Code rules in Matrix & Rules."
+                ),
+                "command": None,
+                "can_auto_trim": False,
+                "jump_path_id": silent_paths[0]["id"],
+            }
+        )
+
+    # 5. Trust Policy Hardening
+    if (
+        "WILDCARD_TRUST_POLICY" in flag_codes
+        or "EXTERNAL_TRUST_NO_EXTERNAL_ID" in flag_codes
+        or "ADMIN_TRUST_WITHOUT_MFA" in flag_codes
+    ):
+        actions.append(
+            {
+                "priority": "p1_immediate",
+                "priority_label": "P1 · Immediate",
+                "title": f"Harden AssumeRole trust policy on '{p.name}'",
+                "rationale": (
+                    "Restrict Principal to explicit ARNs and require aws:MultiFactorAuthPresent "
+                    "(for humans) or sts:ExternalId (for third-party vendors)."
+                ),
+                "command": f"aws iam update-assume-role-policy --role-name {p.name} --policy-document file://hardened-trust.json",
+                "can_auto_trim": False,
+            }
+        )
+
+    # 6. Standing Human IAM User Admin
+    if "STANDING_IAM_USER_ADMIN" in flag_codes:
+        actions.append(
+            {
+                "priority": "p3_hardening",
+                "priority_label": "P3 · Hardening",
+                "title": f"Verify zero active access keys & hardware MFA on '{p.name}'",
+                "rationale": (
+                    "Prefer MFA-conditioned IAM Roles (like OrgAdminRole) over long-lived IAM users for "
+                    "administrative access; keep break-glass credentials vaulted."
+                ),
+                "command": f"aws iam list-access-keys --user-name {p.name} && aws iam list-mfa-devices --user-name {p.name}",
+                "can_auto_trim": False,
+            }
+        )
+
+    # 7. Guardrail-neutralized latent statements
+    if "CLIPPED_PRIVILEGED_ATTEMPT" in flag_codes:
+        clipped_acts = ", ".join(dict.fromkeys(c["action"] for c in ledger["clipped"]))
+        actions.append(
+            {
+                "priority": "p3_hardening",
+                "priority_label": "P3 · Hardening",
+                "title": f"Clean up guardrail-blocked statement ({clipped_acts}) on '{p.name}'",
+                "rationale": (
+                    "Although currently blocked by a PermissionsBoundary or Explicit Deny, removing redundant "
+                    "Allow statements prevents accidental exposure if guardrails change."
+                ),
+                "command": None,
+                "can_auto_trim": False,
+            }
+        )
+
+    # 8. Clean / Aligned Identity Assurance
+    if not actions:
+        actions.append(
+            {
+                "priority": "aligned",
+                "priority_label": "Aligned · Ready to Approve",
+                "title": f"Approve '{p.name}' under {ARCHETYPES[archetype_id]['label']} baseline",
+                "rationale": (
+                    "Effective permissions, trust boundaries, and policy provenance match intended contract "
+                    "with zero excess grants or peer anomalies."
+                ),
+                "command": None,
+                "can_auto_trim": False,
+            }
+        )
+
+    return actions
+
+
 def build_principal_dossier(
     snap: Snapshot,
     p: Principal,
@@ -1044,6 +1245,14 @@ def build_principal_dossier(
     ledger = _collect_entitlement_ledger(snap, p, effective_arch, admins)
     flags = _detect_unusual_flags(snap, p, effective_arch, ledger, affiliations, admins)
     posture = review_status_grade(flags, len(ledger["excess"]))
+    trim_preview = (
+        build_principal_trim_preview(snap, p, effective_arch, admins)
+        if (ledger["excess"] or any(f["code"] == "DORMANT_ADMIN_POLICY_VERSION" for f in flags))
+        else None
+    )
+    recommended_actions = _build_recommended_actions(
+        snap, p, effective_arch, ledger, flags, affiliations, trim_preview
+    )
 
     risk_score = min(
         100,
@@ -1081,15 +1290,12 @@ def build_principal_dossier(
             "related_paths": len(affiliations["related_paths"]),
         },
         "unusual_flags": flags,
+        "recommended_actions": recommended_actions,
         "affiliations": affiliations,
         "ledger": ledger,
     }
     if include_trim:
-        out["trim_preview"] = (
-            build_principal_trim_preview(snap, p, effective_arch, admins)
-            if (ledger["excess"] or any(f["code"] == "DORMANT_ADMIN_POLICY_VERSION" for f in flags))
-            else None
-        )
+        out["trim_preview"] = trim_preview
     return out
 
 

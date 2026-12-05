@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  ClipboardList,
+  Copy,
   FileCode2,
   GitBranch,
   Layers,
@@ -349,7 +351,14 @@ export function AccountReviewPage({
                       color: 'var(--ink-muted)',
                     }}
                   >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span
+                      style={{
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
                       {p.archetype.label}
                     </span>
                     <span className="tabular mono" style={{ fontSize: '0.7rem', flexShrink: 0 }}>
@@ -631,6 +640,115 @@ export function AccountReviewPage({
               )}
             </div>
 
+            {/* Section 1.5: Recommended Actions for This Account */}
+            <div className="surface-box" style={{ padding: '18px 22px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  marginBottom: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 650, fontSize: '0.92rem' }}>
+                  <ClipboardList size={16} color="var(--accent)" />
+                  <span>Recommended Actions</span>
+                  <span className="chip tabular">{dossier.recommended_actions.length}</span>
+                </div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--ink-faint)' }}>
+                  Prioritized least-privilege &amp; detection playbook for {dossier.name}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gap: 10 }}>
+                {dossier.recommended_actions.map((act, idx) => {
+                  const pChip =
+                    act.priority === 'p1_immediate'
+                      ? 'chip-silent'
+                      : act.priority === 'p2_short_term'
+                        ? 'chip-warn'
+                        : act.priority === 'aligned'
+                          ? 'chip-monitored'
+                          : 'chip-guard';
+                  return (
+                    <div key={`${act.title}-${idx}`} className="rec-action-card">
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                          marginBottom: 4,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+                          <span className={`chip ${pChip}`}>{act.priority_label}</span>
+                          <strong style={{ fontSize: '0.85rem', minWidth: 0 }}>{act.title}</strong>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {act.can_auto_trim && (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                              disabled={busy}
+                              onClick={() => void handleTrim(false)}
+                            >
+                              <Scissors size={12} /> Verify Trim
+                            </button>
+                          )}
+                          {act.jump_path_id && (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                              onClick={() => onJumpToPath(act.jump_path_id!)}
+                            >
+                              Inspect Path <ArrowUpRight size={12} />
+                            </button>
+                          )}
+                          {act.priority === 'aligned' && dossier.review.decision !== 'approved' && (
+                            <button
+                              type="button"
+                              className="btn btn-accent"
+                              style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                              disabled={busy}
+                              onClick={() => void handleDecisionChange('approved')}
+                            >
+                              <CheckCircle2 size={12} /> Approve Account
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>{act.rationale}</div>
+
+                      {act.command && (
+                        <div className="rec-cmd">
+                          <code className="mono">{act.command}</code>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '3px 9px', fontSize: '0.72rem', flexShrink: 0 }}
+                            onClick={() => {
+                              void navigator.clipboard.writeText(act.command!);
+                              onNotify('Copied remediation CLI command');
+                            }}
+                          >
+                            <Copy size={12} /> Copy
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Section 2: Affiliations, Peer Cohort, Trust & Bound Workloads */}
             <div className="affiliation-grid">
               {/* Card A: Groups & Peer Cohort */}
@@ -709,8 +827,8 @@ export function AccountReviewPage({
                       <div style={{ display: 'grid', gap: 5 }}>
                         {dossier.affiliations.inbound_trust.map((t, idx) => (
                           <div key={`${t.principal}-${idx}`} className="aff-row">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                              <span className="mono" style={{ fontSize: '0.77rem', fontWeight: 600 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                              <span className="mono" style={{ fontSize: '0.77rem', fontWeight: 600, minWidth: 0 }}>
                                 {t.principal}
                               </span>
                               <span className="chip" style={{ fontSize: '0.68rem' }}>
@@ -719,7 +837,7 @@ export function AccountReviewPage({
                             </div>
                             {Object.keys(t.conditions).length > 0 && (
                               <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: 2 }}>
-                                Condition: {JSON.stringify(t.conditions)}
+                                Condition: {JSON.stringify(t.conditions, null, 1)}
                               </div>
                             )}
                           </div>
@@ -746,8 +864,8 @@ export function AccountReviewPage({
                   <div style={{ display: 'grid', gap: 6 }}>
                     {dossier.affiliations.policies.map((pol, idx) => (
                       <div key={`${pol.name}-${idx}`} className="aff-row">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                          <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 600, minWidth: 0 }}>
                             {pol.name}
                           </span>
                           <span

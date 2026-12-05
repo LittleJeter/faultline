@@ -131,14 +131,7 @@ export function CoverageStudio({
       <h2 style={{ margin: '0 0 12px', fontSize: '1.1rem', fontWeight: 650 }}>
         CloudTrail Detection-as-Code Pack
       </h2>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1.1fr) minmax(340px, 1fr)',
-          gap: 18,
-          alignItems: 'start',
-        }}
-      >
+      <div className="rules-split">
         <div
           style={{
             background: 'var(--pane)',
@@ -166,7 +159,7 @@ export function CoverageStudio({
               }}
             >
               <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', gap: 7, alignItems: 'center', marginBottom: 2 }}>
+                <div style={{ display: 'flex', gap: 7, alignItems: 'center', flexWrap: 'wrap', marginBottom: 2 }}>
                   <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                     {r.id}
                   </span>
