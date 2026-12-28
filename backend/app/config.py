@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FAULTLINE_", env_file=".env", extra="ignore")
 
     app_name: str = "Faultline"
+    env: str = "development"
     database_url: str = f"sqlite:///{BACKEND_DIR / 'faultline.db'}"
     max_upload_mb: int = 5
     max_hops: int = 4

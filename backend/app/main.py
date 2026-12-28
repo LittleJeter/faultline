@@ -45,11 +45,15 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+_is_prod = settings.env.lower() == "production"
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     description="Faultline — Cloud IAM Attack-Path & Detection Coverage Lab",
     lifespan=lifespan,
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
 )
 
 app.add_middleware(AppSecHardeningMiddleware)
