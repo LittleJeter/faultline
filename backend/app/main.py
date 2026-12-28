@@ -5,14 +5,16 @@ from typing import Any
 
 from fastapi import Body, Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import Base, EnvironmentRecord, RuleToggle, SessionLocal, engine, get_db
 from app.detections.engine import load_rules
+from app.security import AppSecHardeningMiddleware, read_upload_bounded
 from app.service import (
     analyze_active_environment,
     build_audit_report,
@@ -50,6 +52,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(AppSecHardeningMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -68,27 +71,27 @@ class PatchVerifyBody(BaseModel):
 
 
 class JsonImportBody(BaseModel):
-    name: str = "Imported Cloud Snapshot"
-    description: str = ""
+    name: str = Field(default="Imported Cloud Snapshot", min_length=1, max_length=160)
+    description: str = Field(default="", max_length=2_000)
     document: dict[str, Any]
 
 
 class PrincipalReviewBody(BaseModel):
-    arn: str
-    decision: str | None = None
-    archetype_override: str | None = "__unset__"
-    notes: str | None = None
+    arn: str = Field(min_length=8, max_length=300)
+    decision: str | None = Field(default=None, max_length=48)
+    archetype_override: str | None = Field(default="__unset__", max_length=64)
+    notes: str | None = Field(default=None, max_length=4_000)
 
 
 class PrincipalTrimBody(BaseModel):
-    arn: str
+    arn: str = Field(min_length=8, max_length=300)
     apply: bool = False
 
 
 class PrincipalSimulateBody(BaseModel):
-    arn: str
-    action: str
-    resource: str = "*"
+    arn: str = Field(min_length=8, max_length=300)
+    action: str = Field(min_length=3, max_length=128)
+    resource: str = Field(default="*", min_length=1, max_length=512)
 
 
 @app.get("/api/health")
@@ -148,13 +151,11 @@ def api_reset_environment(slug: str, db: Session = Depends(get_db)) -> dict[str,
 
 @app.post("/api/v1/environments/upload")
 async def api_upload_snapshot(
-    name: str = Query(default="Uploaded Snapshot"),
+    name: str = Query(default="Uploaded Snapshot", max_length=160),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    raw_bytes = await file.read()
-    if len(raw_bytes) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(status_code=413, detail=f"Exceeds {settings.max_upload_mb} MB limit")
+    raw_bytes = await read_upload_bounded(file, settings.max_upload_mb * 1024 * 1024)
     try:
         parsed = json.loads(raw_bytes.decode("utf-8"))
         import_custom_snapshot(db, name=name or (file.filename or "Snapshot"), raw_data=parsed)
@@ -310,4 +311,19 @@ def api_export_report(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 if FRONTEND_DIST.is_dir():
-    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
+    resolved_dist = FRONTEND_DIST.resolve()
+    assets_dir = resolved_dist / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str) -> FileResponse:
+        if full_path:
+            candidate = (resolved_dist / full_path).resolve()
+            if (
+                candidate.is_relative_to(resolved_dist)
+                and candidate.is_file()
+                and not any(p.startswith(".") for p in candidate.relative_to(resolved_dist).parts)
+            ):
+                return FileResponse(candidate)
+        return FileResponse(resolved_dist / "index.html")

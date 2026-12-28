@@ -10,13 +10,16 @@ class Settings(BaseSettings):
 
     app_name: str = "Faultline"
     database_url: str = f"sqlite:///{BACKEND_DIR / 'faultline.db'}"
-    max_upload_mb: int = 15
+    max_upload_mb: int = 5
     max_hops: int = 4
     max_paths_per_start: int = 12
     cors_origins: str = (
         "http://localhost:5174,http://127.0.0.1:5174,http://localhost:3010,http://127.0.0.1:3010,http://127.0.0.1:8010"
     )
     rules_dir: Path = BACKEND_DIR / "detections" / "rules"
+    require_auth: bool = False
+    api_keys_json: str = ""
+    rate_limit_per_minute: int = 120
 
     @property
     def cors_origin_list(self) -> list[str]:
