@@ -1,5 +1,7 @@
 # Faultline
 
+[![CI](https://github.com/LittleJeter/faultline/actions/workflows/ci.yml/badge.svg)](https://github.com/LittleJeter/faultline/actions/workflows/ci.yml)
+
 **Cloud IAM privilege-escalation analyzer and purple-team detection lab — parses AWS IAM exports and Terraform plans, solves multi-hop escalation chains, replays CloudTrail telemetry to find silent blind spots, and proves least-privilege patches by re-running the solver.**
 
 Preventive IAM scanners list over-permissive policies without telling you whether the SOC would notice if someone used them; SIEM rule packs ship detections without checking which privilege-escalation paths actually exist in your IAM graph. **Faultline** joins the two:
